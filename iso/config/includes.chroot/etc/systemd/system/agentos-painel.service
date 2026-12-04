@@ -1,0 +1,22 @@
+[Unit]
+Description=AgentOS - painel web
+After=network-online.target
+Wants=network-online.target
+ConditionPathExists=/etc/agentos/painel.conf
+
+[Service]
+Type=simple
+User=agentos
+Group=agentos
+SupplementaryGroups=systemd-journal
+WorkingDirectory=/opt/agentos/dashboard
+EnvironmentFile=/etc/agentos/painel.conf
+ExecStart=/usr/bin/python3 -m uvicorn app:app --host ${PAINEL_HOST} --port ${PAINEL_PORTA} --no-access-log
+Restart=always
+RestartSec=5
+MemoryMax=256M
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

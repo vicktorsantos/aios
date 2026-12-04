@@ -1,0 +1,52 @@
+# =====================================================================
+#  AgentOS - gateway de IA: economia de tokens
+#  Editar:  sudo nano /etc/agentos/gateway.toml   (recarrega sozinho)
+# =====================================================================
+
+[geral]
+# modelo local criado pelo "agentos setup" (roda no notebook, custo zero)
+modelo_local = "agentos-local"
+# modelo da nuvem usado quando o agente pede "auto" e a tarefa é complexa
+modelo_nuvem_padrao = "claude-haiku-5-5"
+ollama_url = "http://127.0.0.1:11434"
+local_num_ctx = 4096
+
+[economia]
+# 1. respostas repetidas saem do cache, sem gastar nada
+cache_respostas = true
+cache_horas = 24
+# 2. marca o prompt para o cache da Anthropic (parte repetida custa ~10%)
+cache_prompt_anthropic = true
+# 3. modelo "auto": perguntas curtas e simples vão para a IA local
+roteamento_auto = true
+auto_max_tokens_local = 2500
+auto_max_caracteres_pergunta = 1200
+# se a pergunta tiver alguma destas palavras, vai para a nuvem
+palavras_nuvem = ["código", "codigo", "programa", "planilha", "relatório", "relatorio",
+                  "análise", "analise", "analisar", "contrato", "laudo", "norma", "nr-",
+                  "calcule", "cálculo", "calculo", "traduza", "revise", "estratégia"]
+# 4. conversas longas: o começo é resumido pela IA local (o resumo é reaproveitado)
+compressao_historico = true
+compressao_acima_tokens = 6000
+compressao_manter_turnos = 6
+# 5. limite de tamanho de cada resposta
+max_tokens_saida = 2048
+
+[orcamento]
+# limite de gasto por dia, em dólares, por agente e no total
+diario_usd = 1.00
+total_diario_usd = 3.00
+# ao estourar: "local" (continua com a IA local) ou "bloquear"
+ao_estourar = "local"
+
+[precos]
+# USD por milhão de tokens: [entrada, saída, leitura de cache, escrita de cache]
+# Confira em https://platform.claude.com/docs/en/about-claude/pricing
+"claude-haiku-5-5"  = [0.10, 0.50, 0.01, 0.125]
+"claude-sonnet-5-5" = [2.00, 10.00, 0.10, 2.50]
+"claude-opus-5-5"   = [4.00, 20.00, 0.20, 5.00]
+
+# Ajustes por agente (sobrescrevem os valores acima). Exemplo:
+# [agentes.assistente]
+# diario_usd = 0.30
+# modelo_nuvem_padrao = "claude-sonnet-5-5"

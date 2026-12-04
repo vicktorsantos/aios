@@ -1,0 +1,340 @@
+#!/usr/bin/env bash
+# AgentOS - linha de comando
+set -euo pipefail
+
+PREFIX=/opt/agentos
+AGENTES="$PREFIX/agents"
+TEMPLATES="$PREFIX/templates"
+LIXEIRA="$PREFIX/lixeira"
+CONF=/etc/agentos
+DB=/var/lib/agentos-gateway/gateway.db
+
+verde="\e[32m"; amarelo="\e[33m"; vermelho="\e[31m"; ciano="\e[36m"; cinza="\e[90m"; negrito="\e[1m"; fim="\e[0m"
+erro(){ echo -e "${vermelho}erro:${fim} $*" >&2; exit 1; }
+ok(){ echo -e "${verde}✔${fim} $*"; }
+aviso(){ echo -e "${amarelo}!${fim} $*"; }
+titulo(){ echo; echo -e "${ciano}${negrito}── $* ──${fim}"; }
+
+ajuda(){
+  echo -e "${negrito}AgentOS${fim} - sistema dedicado a agentes de IA"
+  cat <<'EOF'
+
+ CONFIGURAÇÃO
+  agentos setup                    assistente de configuração (senha, chave da API, modelo, orçamento)
+  agentos chaves                   edita a chave da API (Anthropic) usada pelo gateway
+  agentos economia                 edita as regras de economia de tokens e o orçamento
+  agentos modo servidor|desktop    servidor = sem interface gráfica (libera ~400 MB de RAM)
+
+ AGENTES
+  agentos lista                    agentes e estado de cada um
+  agentos novo <nome> [--iniciar]  cria um agente a partir do modelo
+  agentos config <nome>            edita a configuração (.env) do agente
+  agentos editar <nome>            edita o código (agent.py)
+  agentos iniciar|parar|reiniciar <nome>
+  agentos logs <nome> [-f]         mensagens do agente (-f acompanha ao vivo)
+  agentos deps <nome>              reinstala as dependências (requirements.txt)
+  agentos token <nome>             mostra o token do agente para usar no gateway
+  agentos remover <nome>           desliga e move para a lixeira
+
+ IA E TOKENS
+  agentos uso [dias]               tokens, custo e economia por agente (padrão: hoje)
+  agentos gateway                  estado do gateway de IA
+  agentos modelos                  modelos locais instalados
+  agentos modelo-local <modelo>    troca o modelo local (ex.: llama3.2:3b, qwen2.5:1.5b)
+
+ SISTEMA
+  agentos sistema                  CPU, memória, disco, bateria, temperatura
+  agentos painel                   endereço do painel web
+  agentos atualizar                atualiza o sistema e o Ollama
+EOF
+}
+
+valida_nome(){ [[ "${1:-}" =~ ^[a-z0-9][a-z0-9_-]{0,31}$ ]] || erro "nome inválido: '${1:-}'. Use minúsculas, números, - e _"; }
+existe(){ [[ -d "$AGENTES/$1" ]] || erro "agente '$1' não existe. Veja: agentos lista"; }
+unit(){ echo "agentos-agent@$1.service"; }
+precisa_root(){ [[ $EUID -eq 0 ]] || exec sudo "$0" "$@"; }
+pergunta(){ local r=""; read -r -p "$1 [$2]: " r </dev/tty || true; echo "${r:-$2}"; }
+sim(){ [[ "${1,,}" == s* || "${1,,}" == y* ]]; }
+
+token_de(){
+  [[ -s "$CONF/gateway.secret" ]] || /usr/lib/agentos/primeiro-boot.sh
+  python3 - "$1" <<'PY'
+import hmac, hashlib, sys
+s = open("/etc/agentos/gateway.secret", "rb").read().strip()
+n = sys.argv[1]
+print(f"ag-{n}-" + hmac.new(s, n.encode(), hashlib.sha256).hexdigest()[:32])
+PY
+}
+
+# ------------------------------------------------------------------ setup ---
+cmd_setup(){
+  echo -e "${ciano}"
+  cat <<'B'
+     _                    _    ___  ____
+    / \   __ _  ___ _ __ | |_ / _ \/ ___|
+   / _ \ / _` |/ _ \ '_ \| __| | | \___ \
+  / ___ \ (_| |  __/ | | | |_| |_| |___) |
+ /_/   \_\__, |\___|_| |_|\__|\___/|____/
+         |___/      configuração inicial
+B
+  echo -e "${fim}Aperte Enter para aceitar o valor entre colchetes.\n"
+  [[ -s "$CONF/gateway.secret" ]] || /usr/lib/agentos/primeiro-boot.sh
+
+  titulo "1/6  Painel web"
+  local senha s2 lan host porta=8080
+  while true; do
+    read -r -s -p "Crie a senha do painel (usuário admin): " senha </dev/tty; echo
+    read -r -s -p "Repita a senha: " s2 </dev/tty; echo
+    [[ ${#senha} -ge 6 ]] || { aviso "use pelo menos 6 caracteres"; continue; }
+    [[ "$senha" == "$s2" ]] && break || aviso "as senhas não conferem"
+  done
+  lan="$(pergunta 'Abrir o painel para celular/PC da mesma rede Wi-Fi? (s/n)' 'n')"
+  if sim "$lan"; then host=0.0.0.0; ufw allow "$porta"/tcp >/dev/null 2>&1 || true
+  else host=127.0.0.1; ufw delete allow "$porta"/tcp >/dev/null 2>&1 || true; fi
+  local hash
+  hash="$(SENHA="$senha" python3 -c 'import hashlib,os;s=os.urandom(16);print(s.hex()+":"+hashlib.pbkdf2_hmac("sha256",os.environ["SENHA"].encode(),s,200000).hex())')"
+  install -m 640 -o root -g agentos /dev/null "$CONF/painel.conf"
+  printf 'PAINEL_HOST=%s\nPAINEL_PORTA=%s\nPAINEL_USUARIO=admin\nPAINEL_SENHA_HASH=%s\n' "$host" "$porta" "$hash" > "$CONF/painel.conf"
+  ok "painel configurado"
+
+  titulo "2/6  IA na nuvem (Claude)"
+  echo "Opcional. Sem chave, tudo roda na IA local (grátis, mais lenta e mais simples)."
+  echo "Crie uma chave em https://console.anthropic.com  (Settings > API Keys)"
+  local atual chave
+  atual="$(grep -E '^ANTHROPIC_API_KEY=.+' "$CONF/gateway.env" 2>/dev/null | cut -d= -f2- || true)"
+  [[ -n "$atual" ]] && echo "Chave atual: ${atual:0:12}…${atual: -4}  (Enter mantém)"
+  read -r -s -p "Cole a chave (ou Enter para pular): " chave </dev/tty; echo
+  chave="${chave:-$atual}"
+  install -m 640 -o root -g agentos /dev/null "$CONF/gateway.env"
+  echo "ANTHROPIC_API_KEY=$chave" > "$CONF/gateway.env"
+  [[ -n "$chave" ]] && ok "chave salva (só o gateway tem acesso a ela)" || aviso "sem chave: só IA local"
+
+  titulo "3/6  Orçamento"
+  local orc
+  orc="$(pergunta 'Gasto máximo por agente por dia, em US$' '1.00')"
+  orc="${orc/,/.}"
+  if [[ "$orc" =~ ^[0-9]+(\.[0-9]+)?$ ]]; then
+    sed -i "0,/^diario_usd *=.*/s//diario_usd = $orc/" "$CONF/gateway.toml"
+    ok "limite: US\$ $orc por agente/dia (ao estourar, passa para a IA local)"
+  else aviso "valor inválido, mantive o atual"; fi
+
+  titulo "4/6  Modelo de IA local"
+  echo "  1) qwen2.5:3b    recomendado: bom em português, ~2 GB, ~5-10 palavras/s neste notebook"
+  echo "  2) llama3.2:3b   alternativa, ~2 GB"
+  echo "  3) qwen2.5:1.5b  mais rápido e mais simples, ~1 GB"
+  echo "  4) pular         (já baixado / sem IA local)"
+  local op base=""
+  op="$(pergunta 'Escolha' '1')"
+  case "$op" in 1) base=qwen2.5:3b;; 2) base=llama3.2:3b;; 3) base=qwen2.5:1.5b;; *) base="";; esac
+  [[ -n "$base" ]] && cmd_modelo_local "$base"
+
+  titulo "5/6  Energia e uso"
+  if sim "$(pergunta 'Continuar funcionando com a tampa fechada? (s/n)' 's')"; then
+    install -d /etc/systemd/logind.conf.d
+    printf '[Login]\nHandleLidSwitch=ignore\nHandleLidSwitchExternalPower=ignore\nHandleLidSwitchDocked=ignore\n' > /etc/systemd/logind.conf.d/agentos.conf
+    ok "tampa fechada não suspende (vale após reiniciar)"
+  else rm -f /etc/systemd/logind.conf.d/agentos.conf; fi
+  echo "Modo desktop: com tela e navegador.  Modo servidor: sem interface, sobra ~400 MB de RAM para a IA."
+  local m; m="$(pergunta 'Modo (desktop/servidor)' 'desktop')"
+  [[ "${m,,}" == s* ]] && systemctl set-default multi-user.target >/dev/null || systemctl set-default graphical.target >/dev/null
+  ok "modo $([[ "${m,,}" == s* ]] && echo servidor || echo desktop)"
+
+  titulo "6/6  Iniciando serviços"
+  systemctl daemon-reload
+  systemctl enable --now ollama agentos-gateway >/dev/null 2>&1 || true
+  systemctl restart agentos-gateway
+  systemctl enable agentos-painel >/dev/null 2>&1 || true
+  systemctl restart agentos-painel
+  if [[ ! -d "$AGENTES/assistente" ]]; then cmd_novo assistente --iniciar || aviso "não consegui criar o agente de exemplo"; fi
+  touch "$CONF/.configurado"
+
+  echo; echo -e "${verde}${negrito}AgentOS configurado!${fim}"
+  cmd_painel
+  echo "Próximo passo: ligue o agente de exemplo ao Telegram ->  agentos config assistente"
+  echo "Comandos: agentos ajuda"
+}
+
+cmd_modelo_local(){
+  local base="${1:-}"; [[ -n "$base" ]] || erro "informe o modelo base, ex.: agentos modelo-local qwen2.5:3b"
+  command -v ollama >/dev/null || /usr/lib/agentos/instalar-ollama.sh
+  systemctl enable --now ollama >/dev/null 2>&1 || true
+  for _ in $(seq 1 20); do curl -fs http://127.0.0.1:11434/api/tags >/dev/null && break; sleep 1; done
+  echo "Baixando $base (alguns minutos, depende da internet)..."
+  ollama pull "$base"
+  local mf; mf="$(mktemp)"
+  sed "s|@BASE@|$base|" /usr/share/agentos/Modelfile.modelo > "$mf"
+  ollama create agentos-local -f "$mf" >/dev/null && rm -f "$mf"
+  ok "modelo local 'agentos-local' pronto (base: $base)"
+}
+
+# ---------------------------------------------------------------- agentes ---
+cmd_lista(){
+  shopt -s nullglob
+  local dirs=("$AGENTES"/*/)
+  if [[ ${#dirs[@]} -eq 0 ]]; then echo "Nenhum agente ainda. Crie com: agentos novo <nome>"; return; fi
+  printf "${negrito}%-20s %-12s %-9s %-10s${fim}\n" "AGENTE" "ESTADO" "NO BOOT" "MEMÓRIA"
+  for d in "${dirs[@]}"; do
+    local n estado boot mem cor
+    n="$(basename "$d")"
+    estado="$(systemctl is-active "$(unit "$n")" 2>/dev/null || true)"
+    boot="$(systemctl is-enabled "$(unit "$n")" 2>/dev/null || true)"
+    mem="$(systemctl show -p MemoryCurrent --value "$(unit "$n")" 2>/dev/null || true)"
+    if [[ "$mem" =~ ^[0-9]+$ ]]; then mem="$((mem/1024/1024)) MB"; else mem="-"; fi
+    case "$estado" in active) cor=$verde; estado="rodando";; failed) cor=$vermelho; estado="com falha";; activating) cor=$amarelo; estado="iniciando";; *) cor=$cinza; estado="parado";; esac
+    [[ "$boot" == "enabled" ]] && boot="sim" || boot="não"
+    printf "%-20s ${cor}%-12s${fim} %-9s %-10s\n" "$n" "$estado" "$boot" "$mem"
+  done
+}
+
+cmd_novo(){
+  local nome="${1:-}" iniciar=0 template="python-telegram"
+  valida_nome "$nome"; shift
+  while [[ $# -gt 0 ]]; do
+    case "$1" in --iniciar) iniciar=1;; --template) template="${2:-}"; shift;; *) erro "opção desconhecida: $1";; esac; shift
+  done
+  [[ -d "$AGENTES/$nome" ]] && erro "o agente '$nome' já existe"
+  [[ -d "$TEMPLATES/$template" ]] || erro "modelo '$template' não existe em $TEMPLATES"
+  local dir="$AGENTES/$nome"
+  cp -r "$TEMPLATES/$template" "$dir"
+  if [[ -f "$dir/agent.env" ]]; then mv "$dir/agent.env" "$dir/.env"; else touch "$dir/.env"; fi
+  printf '\n# Token deste agente no gateway de IA (gerado automaticamente)\nAGENTOS_TOKEN=%s\n' "$(token_de "$nome")" >> "$dir/.env"
+  echo "Criando ambiente Python do agente..."
+  python3 -m venv --system-site-packages "$dir/venv"
+  [[ -s "$dir/requirements.txt" ]] && "$dir/venv/bin/pip" install --quiet --disable-pip-version-check -r "$dir/requirements.txt"
+  chown -R root:agentos "$dir"; chmod -R g+rwX,o+rX "$dir"; chmod 640 "$dir/.env"
+  ok "agente '$nome' criado em $dir"
+  if [[ $iniciar -eq 1 ]]; then cmd_iniciar "$nome"; else
+    echo "  1. Configure:  agentos config $nome"
+    echo "  2. Ligue:      agentos iniciar $nome"
+  fi
+}
+
+cmd_iniciar(){ valida_nome "${1:-}"; existe "$1"; systemctl daemon-reload; systemctl enable --now "$(unit "$1")" >/dev/null 2>&1; ok "'$1' ligado"; }
+cmd_parar(){ valida_nome "${1:-}"; existe "$1"; systemctl disable --now "$(unit "$1")" >/dev/null 2>&1 || true; ok "'$1' desligado"; }
+cmd_reiniciar(){ valida_nome "${1:-}"; existe "$1"; systemctl restart "$(unit "$1")"; ok "'$1' reiniciado"; }
+cmd_logs(){
+  valida_nome "${1:-}"; existe "$1"
+  if [[ "${2:-}" == "-f" ]]; then journalctl -u "$(unit "$1")" -f -n 50 --no-pager -o short-iso
+  else journalctl -u "$(unit "$1")" -n 100 --no-pager -o short-iso; fi
+}
+cmd_config(){ valida_nome "${1:-}"; existe "$1"; "${EDITOR:-nano}" "$AGENTES/$1/.env"; echo "Para aplicar: agentos reiniciar $1"; }
+cmd_editar(){ valida_nome "${1:-}"; existe "$1"; "${EDITOR:-nano}" "$AGENTES/$1/agent.py"; echo "Para aplicar: agentos reiniciar $1"; }
+cmd_deps(){
+  valida_nome "${1:-}"; existe "$1"; local dir="$AGENTES/$1"
+  [[ -d "$dir/venv" ]] || python3 -m venv --system-site-packages "$dir/venv"
+  "$dir/venv/bin/pip" install --disable-pip-version-check -r "$dir/requirements.txt"
+  chmod -R o+rX "$dir/venv"; ok "dependências instaladas. Reinicie: agentos reiniciar $1"
+}
+cmd_token(){ valida_nome "${1:-}"; token_de "$1"; }
+cmd_remover(){
+  valida_nome "${1:-}"; existe "$1"
+  local r; read -r -p "Desligar e mover '$1' para a lixeira? (s/n) " r
+  [[ "${r,,}" == s* ]] || { echo "Cancelado."; return; }
+  systemctl disable --now "$(unit "$1")" >/dev/null 2>&1 || true
+  mkdir -p "$LIXEIRA"; mv "$AGENTES/$1" "$LIXEIRA/$1-$(date +%Y%m%d-%H%M%S)"
+  ok "'$1' movido para $LIXEIRA"
+}
+
+# ------------------------------------------------------------- IA/tokens ---
+cmd_chaves(){ "${EDITOR:-nano}" "$CONF/gateway.env"; systemctl restart agentos-gateway; ok "gateway reiniciado com a nova chave"; }
+cmd_economia(){ "${EDITOR:-nano}" "$CONF/gateway.toml"; ok "salvo (o gateway recarrega sozinho)"; }
+cmd_gateway(){ curl -fs http://127.0.0.1:8090/saude | python3 -m json.tool || erro "gateway não responde: sudo systemctl status agentos-gateway"; }
+cmd_modelos(){ command -v ollama >/dev/null || erro "Ollama não instalado"; ollama list; }
+
+cmd_uso(){
+  local dias="${1:-1}"; [[ "$dias" =~ ^[0-9]+$ ]] || erro "uso: agentos uso [dias]"
+  [[ -r "$DB" ]] || erro "sem dados ainda (nenhuma chamada de IA registrada)"
+  python3 - "$DB" "$dias" <<'PY'
+import sqlite3, sys, time
+db, dias = sys.argv[1], int(sys.argv[2])
+inicio = time.strftime("%Y-%m-%d", time.localtime(time.time() - (dias - 1) * 86400))
+con = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+rows = con.execute("""SELECT agente, COUNT(*), SUM(origem='local'), SUM(origem='cache'), SUM(origem='nuvem'),
+  SUM(entrada+cache_lido+cache_escrito), SUM(saida), SUM(custo), SUM(economia)
+  FROM uso WHERE dia >= ? GROUP BY agente ORDER BY SUM(custo) DESC""", (inicio,)).fetchall()
+titulo = "hoje" if dias == 1 else f"últimos {dias} dias"
+print(f"\n\033[1mConsumo de IA - {titulo}\033[0m\n")
+print(f"{'AGENTE':<18}{'CHAMADAS':>9}{'LOCAL':>7}{'CACHE':>7}{'NUVEM':>7}{'TOK.ENTR':>10}{'TOK.SAÍDA':>10}{'CUSTO US$':>11}{'ECONOMIA US$':>14}")
+t = [0] * 8
+for r in rows:
+    vals = [x or 0 for x in r[1:]]
+    print(f"{r[0]:<18}{vals[0]:>9}{vals[1]:>7}{vals[2]:>7}{vals[3]:>7}{vals[4]:>10}{vals[5]:>10}{vals[6]:>11.4f}{vals[7]:>14.4f}")
+    t = [a + b for a, b in zip(t, vals)]
+if not rows:
+    print("  (nenhuma chamada no período)")
+else:
+    print("-" * 93)
+    print(f"{'TOTAL':<18}{t[0]:>9}{t[1]:>7}{t[2]:>7}{t[3]:>7}{t[4]:>10}{t[5]:>10}{t[6]:>11.4f}{t[7]:>14.4f}")
+    if t[6] + t[7] > 0:
+        print(f"\nSem o AgentOS você teria gasto ~US$ {t[6]+t[7]:.4f}. Economia de {100*t[7]/(t[6]+t[7]):.0f}%.")
+print()
+PY
+}
+
+# ---------------------------------------------------------------- sistema ---
+cmd_modo(){
+  case "${1:-}" in
+    servidor) systemctl set-default multi-user.target >/dev/null; ok "modo servidor (sem interface) a partir do próximo boot. Agora: sudo systemctl isolate multi-user.target";;
+    desktop)  systemctl set-default graphical.target >/dev/null; ok "modo desktop a partir do próximo boot. Agora: sudo systemctl isolate graphical.target";;
+    *) echo "uso: agentos modo servidor|desktop  (atual: $(systemctl get-default))";;
+  esac
+}
+
+cmd_atualizar(){
+  apt-get update && apt-get -y full-upgrade && apt-get -y autoremove
+  FORCAR=1 /usr/lib/agentos/instalar-ollama.sh && systemctl restart ollama
+  ok "sistema atualizado"
+}
+
+cmd_sistema(){
+  echo -e "${negrito}Sistema${fim}"
+  echo "  Ligado há:   $(uptime -p | sed 's/up //')"
+  echo "  Carga CPU:   $(cut -d' ' -f1-3 /proc/loadavg)  (4 threads)"
+  free -h | awk '/^Mem:/{print "  Memória:     "$3" usados de "$2" ("$7" livres)"} /^Swap:/{print "  zram:        "$3" de "$2}'
+  df -h / | awk 'NR==2{print "  Disco:       "$3" usados de "$2" ("$5")"}'
+  local t; t="$(cat /sys/class/thermal/thermal_zone*/temp 2>/dev/null | sort -n | tail -1 || true)"
+  [[ -n "$t" ]] && echo "  Temperatura: $((t/1000)) °C"
+  for b in /sys/class/power_supply/BAT*; do [[ -d "$b" ]] && echo "  Bateria:     $(cat "$b/capacity")% ($(cat "$b/status"))"; done
+  for s in ollama agentos-gateway agentos-painel; do
+    if systemctl is-active --quiet "$s"; then echo -e "  $s: ${verde}rodando${fim}"; else echo -e "  $s: ${cinza}parado${fim}"; fi
+  done
+  echo; cmd_lista
+}
+
+cmd_painel(){
+  local host porta
+  host="$(grep -E '^PAINEL_HOST=' "$CONF/painel.conf" 2>/dev/null | cut -d= -f2 || true)"
+  porta="$(grep -E '^PAINEL_PORTA=' "$CONF/painel.conf" 2>/dev/null | cut -d= -f2 || true)"
+  echo "Painel: http://127.0.0.1:${porta:-8080}  (usuário admin)"
+  [[ "$host" == "0.0.0.0" ]] && echo "Na rede: http://$(hostname -I | awk '{print $1}'):${porta:-8080}"
+  return 0
+}
+
+cmd="${1:-ajuda}"; shift || true
+case "$cmd" in
+  ajuda|help|-h|--help) ajuda;;
+  setup|configurar)     precisa_root "$cmd" "$@"; cmd_setup;;
+  lista|ls|list)        cmd_lista;;
+  novo|new)             precisa_root "$cmd" "$@"; cmd_novo "$@";;
+  iniciar|start)        precisa_root "$cmd" "$@"; cmd_iniciar "$@";;
+  parar|stop)           precisa_root "$cmd" "$@"; cmd_parar "$@";;
+  reiniciar|restart)    precisa_root "$cmd" "$@"; cmd_reiniciar "$@";;
+  logs|log)             cmd_logs "$@";;
+  config)               precisa_root "$cmd" "$@"; cmd_config "$@";;
+  editar|edit)          precisa_root "$cmd" "$@"; cmd_editar "$@";;
+  deps)                 precisa_root "$cmd" "$@"; cmd_deps "$@";;
+  token)                precisa_root "$cmd" "$@"; cmd_token "$@";;
+  remover|rm)           precisa_root "$cmd" "$@"; cmd_remover "$@";;
+  chaves|keys)          precisa_root "$cmd" "$@"; cmd_chaves;;
+  economia)             precisa_root "$cmd" "$@"; cmd_economia;;
+  uso|tokens)           precisa_root "$cmd" "$@"; cmd_uso "$@";;
+  gateway)              cmd_gateway;;
+  modelos|models)       cmd_modelos;;
+  modelo-local)         precisa_root "$cmd" "$@"; cmd_modelo_local "$@";;
+  baixar-modelo|pull)   ollama pull "${1:?informe o modelo}";;
+  modo)                 precisa_root "$cmd" "$@"; cmd_modo "$@";;
+  atualizar|update)     precisa_root "$cmd" "$@"; cmd_atualizar;;
+  sistema|status)       cmd_sistema;;
+  painel)               cmd_painel;;
+  *) echo "comando desconhecido: $cmd"; echo; ajuda; exit 1;;
+esac

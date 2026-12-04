@@ -1,0 +1,68 @@
+name: Construir ISO do AgentOS
+
+on:
+  workflow_dispatch:
+    inputs:
+      versao:
+        description: "Versão (ex.: 1.0)"
+        default: "1.0"
+      incluir_modelo:
+        description: "Embutir a IA local na ISO (funciona offline, ISO ~2 GB maior)"
+        type: boolean
+        default: false
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  iso:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Liberar espaço em disco
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          df -h /
+
+      - name: Construir ISO (container Debian 13)
+        env:
+          AGENTOS_VERSAO: ${{ inputs.versao || github.ref_name }}
+          INCLUIR_MODELO: ${{ inputs.incluir_modelo && '1' || '0' }}
+        run: |
+          export AGENTOS_VERSAO="${AGENTOS_VERSAO#v}"
+          sudo -E ./build.sh
+
+      - name: Log da construção (se falhar)
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: saida/build.log
+          if-no-files-found: ignore
+
+      - name: Dividir ISO grande (limite de 2 GB por arquivo no GitHub)
+        run: |
+          cd saida
+          for f in *.iso; do
+            if [ "$(stat -c%s "$f")" -gt 2000000000 ]; then
+              split -b 1900M -d "$f" "$f.parte"
+              rm "$f"
+            fi
+          done
+          ls -lh
+
+      - name: Publicar para download (Releases)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_type == 'tag' && github.ref_name || format('build-{0}', github.run_number) }}
+          name: AgentOS ${{ inputs.versao || github.ref_name }} (build ${{ github.run_number }})
+          body: |
+            Grave o arquivo .iso num pendrive com o Rufus ou o balenaEtcher e dê boot pelo pendrive.
+            Se a ISO veio em partes (.parte00, .parte01), junte no Windows (Prompt de Comando):
+            `copy /b agentos-*.iso.parte00 + agentos-*.iso.parte01 agentos.iso`
+            Confira com o arquivo .sha256.
+          files: saida/*

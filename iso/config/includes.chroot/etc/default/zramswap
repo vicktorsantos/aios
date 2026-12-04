@@ -1,0 +1,4 @@
+# AgentOS: metade da RAM vira swap comprimido (zstd ~3:1) -> ~12 GB "efetivos"
+ALGO=zstd
+PERCENT=50
+PRIORITY=100

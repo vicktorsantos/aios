@@ -1,0 +1,1 @@
+agentos ALL=(root) NOPASSWD: /opt/agentos/bin/agentos-ctl

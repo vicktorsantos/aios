@@ -1,0 +1,25 @@
+[Unit]
+Description=AgentOS - gateway de IA (economia de tokens)
+After=network-online.target ollama.service agentos-primeiro-boot.service
+Wants=ollama.service
+
+[Service]
+Type=simple
+User=agentos
+Group=agentos
+WorkingDirectory=/opt/agentos/gateway
+EnvironmentFile=-/etc/agentos/gateway.env
+ExecStart=/usr/bin/python3 -m uvicorn gateway:app --host 127.0.0.1 --port 8090 --no-access-log --log-level warning
+Restart=always
+RestartSec=3
+MemoryMax=300M
+OOMScoreAdjust=-500
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/agentos-gateway
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+
+[Install]
+WantedBy=multi-user.target

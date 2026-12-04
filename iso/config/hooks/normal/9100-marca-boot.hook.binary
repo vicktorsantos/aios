@@ -1,0 +1,21 @@
+#!/bin/sh
+# AgentOS - personaliza os menus de boot da ISO (melhor esforço: não interrompe a construção)
+if [ -d binary ]; then cd binary || exit 0; fi
+find boot isolinux -name '*.cfg' 2>/dev/null | while IFS= read -r f; do
+  sed -i \
+    -e 's/Live system/Experimentar o AgentOS/g' \
+    -e 's/Graphical install/Instalar o AgentOS (modo grafico)/g' \
+    -e 's/\bInstall\b/Instalar o AgentOS (modo texto)/g' \
+    -e 's/Advanced install options/Opcoes avancadas de instalacao/g' \
+    -e 's/Debian GNU\/Linux/AgentOS/g' \
+    -e 's/Debian Live/AgentOS/g' "$f" 2>/dev/null || true
+done
+for s in ../chroot/usr/share/agentos/splash.png chroot/usr/share/agentos/splash.png; do
+  if [ -f "$s" ]; then
+    for alvo in isolinux/splash.png boot/grub/splash.png; do
+      [ -f "$alvo" ] && cp "$s" "$alvo"
+    done
+    break
+  fi
+done
+exit 0

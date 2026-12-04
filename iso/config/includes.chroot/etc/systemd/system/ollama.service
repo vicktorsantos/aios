@@ -1,0 +1,27 @@
+[Unit]
+Description=AgentOS - IA local (Ollama)
+After=network-online.target
+
+[Service]
+User=ollama
+Group=ollama
+ExecStart=/usr/bin/ollama serve
+Environment="HOME=/usr/share/ollama"
+Environment="OLLAMA_MODELS=/usr/share/ollama/.ollama/models"
+Environment="OLLAMA_HOST=127.0.0.1:11434"
+# Desempenho para 2 núcleos / 8 GB:
+#  - um modelo e uma requisição por vez (evita disputa de CPU e de memória)
+#  - flash attention + cache KV em 8 bits: metade da memória por contexto
+#  - modelo fica carregado 30 min (sem recarregar a cada pergunta)
+Environment="OLLAMA_NUM_PARALLEL=1"
+Environment="OLLAMA_MAX_LOADED_MODELS=1"
+Environment="OLLAMA_MAX_QUEUE=64"
+Environment="OLLAMA_KEEP_ALIVE=30m"
+Environment="OLLAMA_FLASH_ATTENTION=1"
+Environment="OLLAMA_KV_CACHE_TYPE=q8_0"
+Restart=always
+RestartSec=3
+OOMScoreAdjust=300
+
+[Install]
+WantedBy=multi-user.target

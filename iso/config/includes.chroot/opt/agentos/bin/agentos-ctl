@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# AgentOS - controle mínimo de agentes usado pelo painel web (via sudo).
+# Só aceita: iniciar|parar|reiniciar <nome>, com nome validado.
+set -euo pipefail
+acao="${1:-}"; nome="${2:-}"
+[[ $# -eq 2 ]] || { echo "uso: agentos-ctl iniciar|parar|reiniciar <nome>" >&2; exit 2; }
+[[ "$nome" =~ ^[a-z0-9][a-z0-9_-]{0,31}$ ]] || { echo "nome inválido" >&2; exit 2; }
+[[ -d "/opt/agentos/agents/$nome" ]] || { echo "agente não existe" >&2; exit 3; }
+u="agentos-agent@$nome.service"
+case "$acao" in
+  iniciar)   systemctl enable --now "$u";;
+  parar)     systemctl disable --now "$u";;
+  reiniciar) systemctl restart "$u";;
+  *) echo "ação inválida" >&2; exit 2;;
+esac

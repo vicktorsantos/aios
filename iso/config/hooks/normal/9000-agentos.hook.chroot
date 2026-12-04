@@ -1,0 +1,28 @@
+#!/bin/sh
+# AgentOS - roda dentro da imagem durante a construção da ISO
+set -e
+. /usr/lib/agentos/build-info 2>/dev/null || true
+
+/usr/lib/agentos/instalar-ollama.sh
+/usr/lib/agentos/configurar-sistema.sh
+
+# Opcional: já embutir o modelo local na ISO (ISO fica ~2 GB maior, funciona offline)
+if [ "${INCLUIR_MODELO:-0}" = "1" ]; then
+  export HOME=/usr/share/ollama OLLAMA_MODELS=/usr/share/ollama/.ollama/models OLLAMA_HOST=127.0.0.1:11434
+  /usr/bin/ollama serve >/tmp/ollama.log 2>&1 &
+  PID=$!
+  for _ in $(seq 1 30); do curl -fs http://127.0.0.1:11434/api/tags >/dev/null && break; sleep 1; done
+  /usr/bin/ollama pull qwen2.5:3b
+  sed 's|@BASE@|qwen2.5:3b|' /usr/share/agentos/Modelfile.modelo > /tmp/Modelfile
+  /usr/bin/ollama create agentos-local -f /tmp/Modelfile
+  kill "$PID"; wait "$PID" 2>/dev/null || true
+  chown -R ollama:ollama /usr/share/ollama
+fi
+
+# Limpeza: nada que deva ser único por máquina fica na imagem
+rm -f /etc/ssh/ssh_host_*
+rm -f /etc/agentos/gateway.secret /etc/agentos/.primeiro-boot-ok /etc/agentos/painel.conf
+: > /etc/machine-id
+rm -f /var/lib/dbus/machine-id
+apt-get clean
+rm -rf /var/lib/apt/lists/* /tmp/* /root/.cache
