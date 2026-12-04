@@ -37,7 +37,7 @@ VERSION_ID="${AGENTOS_VERSAO:-1.0}"
 VERSION="${AGENTOS_VERSAO:-1.0} (trixie)"
 VERSION_CODENAME=trixie
 ID=debian
-HOME_URL="https://github.com/vicktorsantos/agentos"
+HOME_URL="https://github.com/vicktorsantos/aios"
 EOF
 
 # --- idioma ------------------------------------------------------------------
