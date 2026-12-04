@@ -18,6 +18,8 @@ lb config noauto \
   --firmware-binary false \
   --firmware-chroot false \
   --memtest none \
+  --loadlin false \
+  --win32-loader false \
   --iso-application "AgentOS" \
   --iso-publisher "AgentOS" \
   --iso-volume "AgentOS" \
