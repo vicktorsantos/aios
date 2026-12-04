@@ -54,6 +54,7 @@ lightdm-gtk-greeter
 network-manager-applet
 firefox-esr
 firefox-esr-l10n-pt-br
+xdg-utils
 mousepad
 thunar
 fonts-noto-core

@@ -2,7 +2,7 @@
 Type=Application
 Name=Painel AgentOS
 Comment=Agentes, consumo de tokens e estado do sistema
-Exec=xdg-open http://127.0.0.1:8080
+Exec=firefox-esr http://127.0.0.1:8080
 Icon=/usr/share/agentos/icone.png
 Categories=System;Monitor;
 Terminal=false
