@@ -51,9 +51,9 @@ Modelos aceitos pelo agente: `auto` (recomendado), `local`, `claude-haiku-5-5`, 
 ## 1. Gerar a ISO
 
 ### Opção A — GitHub (recomendada, não precisa de nada instalado)
-1. Crie um repositório no GitHub e envie esta pasta (com a pasta oculta `.github`).
+1. Repositório: <https://github.com/vicktorsantos/aios>
 2. Aba **Actions** → **Construir ISO do AgentOS** → **Run workflow**.
-3. Em 30–50 minutos, a ISO aparece em **Releases** para download.
+3. Em ~20 minutos, a ISO aparece em **Releases** para download.
    Se ela vier em partes (`.parte00`, `.parte01`), junte no Prompt de Comando do Windows:
    `copy /b agentos-1.0-amd64.iso.parte00 + agentos-1.0-amd64.iso.parte01 agentos-1.0-amd64.iso`
 
@@ -77,7 +77,7 @@ sudo bash instalar-em-debian.sh --sem-desktop
 2. Ligue o notebook apertando a tecla do menu de boot (**F12**, **F9**, **F2** ou **Esc**, depende da marca) e escolha o pendrive.
 3. No menu do AgentOS:
    - **Experimentar o AgentOS**: roda direto do pendrive, sem instalar (usuário `usuario`, senha `live`)
-   - **Instalar o AgentOS (modo gráfico)**: instalação definitiva
+   - **Instalar o AgentOS**: instalação definitiva (as outras opções ficam em *Opções avançadas de instalação*)
 4. O idioma, o teclado ABNT2 e o fuso já vêm preenchidos. Conecte ao Wi-Fi, crie seu usuário e senha e, no disco, escolha **"Assistido – usar o disco inteiro"**.
 5. Reinicie e tire o pendrive.
 
