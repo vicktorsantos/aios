@@ -1,0 +1,19 @@
+# Pacotes extras do SOIA (visual estilo macOS, conexões, avisos).
+# Instalados um a um: um pacote ausente não interrompe a construção nem a atualização.
+arc-theme
+papirus-icon-theme
+fonts-inter
+xfce4-whiskermenu-plugin
+xfce4-pulseaudio-plugin
+xfce4-power-manager-plugins
+xfce4-screenshooter
+pipewire-pulse
+wireplumber
+pavucontrol
+blueman
+network-manager-openvpn-gnome
+wireguard-tools
+rclone
+fuse3
+gh
+libnotify-bin

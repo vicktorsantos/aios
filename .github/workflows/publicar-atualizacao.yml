@@ -1,0 +1,49 @@
+name: Publicar atualização do SOIA
+
+# Roda quando o arquivo VERSION muda na main (ou manualmente). Publica a Release soia-v<versão>
+# com o pacote que o "soia atualizar" baixa usando o login do GitHub do usuário.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["VERSION"]
+
+permissions:
+  contents: write
+
+jobs:
+  publicar:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Versão
+        id: v
+        run: |
+          V="$(tr -d '[:space:]' < VERSION)"
+          echo "versao=$V" >> "$GITHUB_OUTPUT"
+          if gh release view "soia-v$V" >/dev/null 2>&1; then
+            echo "A versão $V já foi publicada. Aumente o número em VERSION."; exit 1
+          fi
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+      - name: Testar scripts
+        run: |
+          sudo apt-get install -y -qq shellcheck >/dev/null
+          shellcheck -S error iso/config/includes.chroot/usr/lib/agentos/*.sh iso/config/includes.chroot/opt/agentos/bin/agentos
+          python3 -m py_compile iso/config/includes.chroot/opt/agentos/gateway/gateway.py iso/config/includes.chroot/opt/agentos/dashboard/app.py
+
+      - name: Empacotar
+        run: scripts/empacotar-atualizacao.sh "${{ steps.v.outputs.versao }}"
+
+      - name: Publicar Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: soia-v${{ steps.v.outputs.versao }}
+          name: SOIA ${{ steps.v.outputs.versao }} (atualização)
+          body_path: docs/novidades/${{ steps.v.outputs.versao }}.md
+          make_latest: false
+          files: |
+            saida/soia-atualizacao-*.tar.gz
+            saida/soia-atualizacao-*.tar.gz.sha256

@@ -4,8 +4,8 @@ on:
   workflow_dispatch:
     inputs:
       versao:
-        description: "Versão (ex.: 1.0)"
-        default: "1.0"
+        description: "Versão (vazio = arquivo VERSION)"
+        default: ""
       incluir_modelo:
         description: "Embutir a IA local na ISO (funciona offline, ISO ~2 GB maior)"
         type: boolean
@@ -30,7 +30,7 @@ jobs:
 
       - name: Construir ISO (container Debian 13)
         env:
-          AGENTOS_VERSAO: ${{ inputs.versao || github.ref_name }}
+          AGENTOS_VERSAO: ${{ inputs.versao || (github.ref_type == 'tag' && github.ref_name) || '' }}
           INCLUIR_MODELO: ${{ inputs.incluir_modelo && '1' || '0' }}
         run: |
           export AGENTOS_VERSAO="${AGENTOS_VERSAO#v}"
@@ -59,7 +59,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.ref_type == 'tag' && github.ref_name || format('build-{0}', github.run_number) }}
-          name: SOIA ${{ inputs.versao || github.ref_name }} (build ${{ github.run_number }})
+          name: SOIA ISO (build ${{ github.run_number }})
           body: |
             Grave o arquivo .iso num pendrive com o Rufus ou o balenaEtcher e dê boot pelo pendrive.
             Se a ISO veio em partes (.parte00, .parte01), junte no Windows (Prompt de Comando):

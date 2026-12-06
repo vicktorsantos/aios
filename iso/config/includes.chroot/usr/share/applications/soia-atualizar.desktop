@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Atualizar o SOIA
+Comment=Baixa a versão mais nova do SOIA (com seu login do GitHub) e atualiza o sistema
+Exec=xfce4-terminal --title="SOIA - Atualização" --geometry=100x32 --hold -x soia atualizar
+Icon=system-software-update
+Categories=Settings;System;X-XFCE-SettingsDialog;X-XFCE-SystemSettings;
+Keywords=atualizar;update;versão;
+Terminal=false

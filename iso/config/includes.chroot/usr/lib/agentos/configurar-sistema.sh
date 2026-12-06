@@ -89,6 +89,12 @@ if [ -f /etc/lightdm/lightdm-gtk-greeter.conf ]; then
 fi
 gtk-update-icon-cache -f /usr/share/icons/hicolor >/dev/null 2>&1 || true
 
+# --- atualizações: aviso diário na área de trabalho ---------------------------------
+install -d -m 755 /etc/soia
+[ -f /etc/soia/atualizacao.conf ] || printf '# Repositório de onde vêm as atualizações do SOIA (baixadas com o seu login: soia github)\nREPO=vicktorsantos/aios\n' > /etc/soia/atualizacao.conf
+systemctl --global enable soia-verificar-atualizacao.timer >/dev/null 2>&1 || true
+[ -f /usr/lib/agentos/versao ] || echo "${AGENTOS_VERSAO:-1.0.0}" > /usr/lib/agentos/versao
+
 # --- serviços ----------------------------------------------------------------
 for s in ollama agentos-gateway agentos-painel agentos-primeiro-boot zramswap tlp earlyoom fstrim.timer NetworkManager; do
   systemctl enable "$s" >/dev/null 2>&1 || log "não consegui habilitar $s (ok se o pacote não estiver instalado)"

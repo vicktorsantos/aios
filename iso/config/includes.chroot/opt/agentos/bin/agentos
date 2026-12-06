@@ -51,7 +51,9 @@ ajuda(){
  SISTEMA
   soia sistema                  CPU, memória, disco, bateria, temperatura
   soia painel                   endereço do painel web
-  soia atualizar                atualiza o sistema e o Ollama
+  soia atualizar [soia|sistema]    atualiza o SOIA (com seu login do GitHub), o Debian e a IA local
+  soia voltar                      desfaz a última atualização do SOIA
+  soia versao                      versão instalada e se há uma nova
 EOF
 }
 
@@ -300,10 +302,27 @@ cmd_modo(){
   esac
 }
 
+comoroot(){ if [[ $EUID -eq 0 ]]; then "$@"; else sudo "$@"; fi; }
+
 cmd_atualizar(){
-  apt-get update && apt-get -y full-upgrade && apt-get -y autoremove
-  FORCAR=1 /usr/lib/agentos/instalar-ollama.sh && systemctl restart ollama
-  ok "sistema atualizado"
+  local alvo="${1:-tudo}" pasta="" status=0
+  local ATU=/usr/lib/agentos/atualizacao.sh
+  if [[ "$alvo" != "sistema" ]]; then
+    echo -e "${negrito}SOIA${fim} (versão instalada: $($ATU versao))"
+    # o download usa o login do GitHub de quem está usando o computador (soia github)
+    if [[ $EUID -ne 0 ]]; then pasta="$($ATU baixar)" || status=$?
+    elif [[ -n "${SUDO_USER:-}" && "$SUDO_USER" != root ]]; then pasta="$(sudo -u "$SUDO_USER" -H $ATU baixar)" || status=$?
+    else aviso "rode sem sudo (soia atualizar) para baixar com o seu login do GitHub"; status=1; fi
+    if [[ $status -ne 0 ]]; then aviso "não consegui verificar atualizações do SOIA (veja a mensagem acima)"
+    elif [[ -n "$pasta" ]]; then comoroot bash "$pasta/arquivos/usr/lib/agentos/atualizacao.sh" aplicar "$pasta"; rm -rf "$(dirname "$pasta")"
+    else ok "o SOIA já está na versão mais nova"; fi
+  fi
+  if [[ "$alvo" != "soia" ]]; then
+    echo; echo -e "${negrito}Sistema (Debian e IA local)${fim}"
+    comoroot apt-get update && comoroot apt-get -y full-upgrade && comoroot apt-get -y autoremove
+    comoroot env FORCAR=1 /usr/lib/agentos/instalar-ollama.sh && comoroot systemctl restart ollama
+    ok "sistema atualizado"
+  fi
 }
 
 cmd_sistema(){
@@ -353,7 +372,9 @@ case "$cmd" in
   modelo-local)         precisa_root "$cmd" "$@"; cmd_modelo_local "$@";;
   baixar-modelo|pull)   ollama pull "${1:?informe o modelo}";;
   modo)                 precisa_root "$cmd" "$@"; cmd_modo "$@";;
-  atualizar|update)     precisa_root "$cmd" "$@"; cmd_atualizar;;
+  atualizar|update)     cmd_atualizar "$@";;
+  voltar)               precisa_root "$cmd" "$@"; /usr/lib/agentos/atualizacao.sh voltar;;
+  versao|versão|--version) echo "SOIA $(/usr/lib/agentos/atualizacao.sh versao)"; /usr/lib/agentos/atualizacao.sh verificar 2>/dev/null || true;;
   sistema|status)       cmd_sistema;;
   painel)               cmd_painel;;
   nuvem|github|vpn)     exec /usr/lib/agentos/conexoes.sh "$cmd" "$@";;

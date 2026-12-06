@@ -1,0 +1,7 @@
+[Unit]
+Description=SOIA - verifica se há versão nova
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/agentos/atualizacao.sh verificar --notificar

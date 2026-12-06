@@ -9,7 +9,7 @@
 # =============================================================================
 set -euo pipefail
 RAIZ="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-VERSAO="${AGENTOS_VERSAO:-1.0}"
+VERSAO="${AGENTOS_VERSAO:-$(tr -d '[:space:]' < "$RAIZ/VERSION" 2>/dev/null || echo 1.0.0)}"
 INCLUIR_MODELO="${INCLUIR_MODELO:-0}"
 
 if [[ "${1:-}" != "--dentro" ]]; then
@@ -40,6 +40,7 @@ chmod +x "$TRAB"/auto/* "$TRAB"/config/hooks/normal/* "$TRAB"/config/includes.ch
   "$TRAB"/config/includes.chroot/opt/agentos/bin/*
 printf 'AGENTOS_VERSAO=%s\nINCLUIR_MODELO=%s\nAGENTOS_CONSTRUIDO=%s\n' "$VERSAO" "$INCLUIR_MODELO" "$(date +%Y-%m-%d)" \
   > "$TRAB/config/includes.chroot/usr/lib/agentos/build-info"
+echo "$VERSAO" > "$TRAB/config/includes.chroot/usr/lib/agentos/versao"
 
 cd "$TRAB"
 lb clean --purge >/dev/null 2>&1 || true

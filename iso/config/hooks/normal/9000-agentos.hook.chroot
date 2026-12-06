@@ -5,9 +5,7 @@ set -e
 
 # Visual estilo macOS e conexões. Instalados um a um: um pacote ausente não derruba a construção.
 export DEBIAN_FRONTEND=noninteractive
-for pacote in arc-theme papirus-icon-theme fonts-inter xfce4-whiskermenu-plugin xfce4-pulseaudio-plugin \
-              xfce4-power-manager-plugins xfce4-screenshooter pipewire-pulse wireplumber pavucontrol blueman \
-              network-manager-openvpn-gnome wireguard-tools rclone fuse3 gh; do
+grep -v '^\s*#' /usr/share/agentos/pacotes-extras.txt | awk 'NF' | while read -r pacote; do
   apt-get install -y --no-install-recommends "$pacote" >/dev/null 2>&1 \
     && echo "[soia] instalado: $pacote" || echo "[soia] AVISO: pacote indisponível: $pacote"
 done
