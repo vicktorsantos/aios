@@ -64,7 +64,7 @@ fi
 rm -f "/etc/skel/Desktop/agentos-painel.desktop" "/etc/skel/Área de Trabalho/agentos-painel.desktop"
 chmod +x /etc/skel/.config/xfce4/panel/launcher-*/*.desktop 2>/dev/null || true
 
-# Super+Espaço abre a busca de apps (como o Spotlight); Super sozinho abre o menu do Caramelo
+# Super+Espaço abre o menu do Caramelo com busca (como o Spotlight); Super+E arquivos; Super+T terminal
 python3 - <<'PY' || true
 import re
 p = "/etc/xdg/xfce4/xfconf/xfce-perchannel-xml/xfce4-keyboard-shortcuts.xml"
@@ -73,11 +73,13 @@ try:
 except OSError:
     raise SystemExit
 extra = ('<property name="&lt;Super&gt;space" type="string" value="xfce4-popup-whiskermenu"/>'
-         '<property name="Super_L" type="string" value="xfce4-popup-whiskermenu"/>'
          '<property name="&lt;Super&gt;e" type="string" value="thunar"/>'
          '<property name="&lt;Super&gt;t" type="string" value="xfce4-terminal"/>')
 if "xfce4-popup-whiskermenu" not in s:
-    s = re.sub(r'(<property name="custom" type="empty">)', r"\1" + extra, s, count=1)
+    # vale para a seção "custom" (se existir) e para a "default" de comandos (Debian 13 só tem esta)
+    for secao in ("custom", "default"):
+        s = re.sub(r'(<property name="commands" type="empty">(?:(?!</property>\s*</property>).)*?<property name="' + secao + r'" type="empty">)',
+                   lambda m: m.group(1) + extra, s, count=1, flags=re.S)
     open(p, "w").write(s)
 PY
 
