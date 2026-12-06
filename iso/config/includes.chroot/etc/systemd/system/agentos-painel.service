@@ -1,5 +1,5 @@
 [Unit]
-Description=AgentOS - painel web
+Description=SOIA - painel web
 After=network-online.target
 Wants=network-online.target
 ConditionPathExists=/etc/agentos/painel.conf

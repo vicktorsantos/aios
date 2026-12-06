@@ -1,5 +1,5 @@
 #!/bin/sh
-# AgentOS - roda uma única vez, no primeiro boot do sistema instalado.
+# SOIA - roda uma única vez, no primeiro boot do sistema instalado.
 # Gera tudo que precisa ser único em cada máquina.
 set -e
 umask 027

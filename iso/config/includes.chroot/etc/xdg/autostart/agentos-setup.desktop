@@ -1,6 +1,6 @@
 [Desktop Entry]
 Type=Application
-Name=Configuração do AgentOS
-Exec=sh -c 'test -f /etc/agentos/painel.conf || test -d /run/live/medium || xfce4-terminal --title="Configuração do AgentOS" --geometry=100x34 -x sudo agentos setup'
+Name=Configuração do SOIA
+Exec=sh -c 'test -f /etc/agentos/painel.conf || test -d /run/live/medium || xfce4-terminal --title="Configuração do SOIA" --geometry=100x34 -x sudo soia setup'
 OnlyShowIn=XFCE;
 X-XFCE-Autostart-Override=true

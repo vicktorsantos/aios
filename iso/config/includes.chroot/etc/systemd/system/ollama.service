@@ -1,5 +1,5 @@
 [Unit]
-Description=AgentOS - IA local (Ollama)
+Description=SOIA - IA local (Ollama)
 After=network-online.target
 
 [Service]

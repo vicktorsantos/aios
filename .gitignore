@@ -1,3 +1,5 @@
 saida/
 __pycache__/
 *.pyc
+ui/node_modules/
+ui/*.tsbuildinfo

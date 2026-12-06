@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Nuvem de arquivos
+Comment=Conectar OneDrive, Google Drive, Dropbox e outros como pastas
+Exec=xfce4-terminal --title="SOIA - Nuvem" --geometry=96x30 -x soia nuvem
+Icon=folder-cloud
+Categories=Settings;X-XFCE-SettingsDialog;X-XFCE-PersonalSettings;
+Keywords=onedrive;google drive;dropbox;nuvem;rclone;backup;
+Terminal=false

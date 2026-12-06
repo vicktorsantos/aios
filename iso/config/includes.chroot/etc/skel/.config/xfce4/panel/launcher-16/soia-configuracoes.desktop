@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=Configurações
+Exec=xfce4-settings-manager
+Icon=preferences-system
+Terminal=false

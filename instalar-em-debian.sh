@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # =============================================================================
-#  AgentOS - instala por cima de um Debian 13 já instalado (alternativa à ISO)
+#  SOIA - instala por cima de um Debian 13 já instalado (alternativa à ISO)
 #  Uso:  sudo bash instalar-em-debian.sh [--sem-desktop]
 # =============================================================================
 set -euo pipefail
@@ -26,7 +26,7 @@ if [[ $SEM_DESKTOP -eq 0 ]]; then
   apt-get install -y $(secao desktop)
 fi
 
-echo "==> Copiando arquivos do AgentOS"
+echo "==> Copiando arquivos do SOIA"
 cp -a "$INC/." /
 chmod +x /usr/lib/agentos/*.sh /opt/agentos/bin/*
 
@@ -40,5 +40,5 @@ command -v update-grub >/dev/null && update-grub || true
 systemctl start zramswap tlp earlyoom ollama agentos-gateway 2>/dev/null || true
 
 echo "==> Configuração inicial"
-/opt/agentos/bin/agentos setup
+/opt/agentos/bin/soia setup
 echo "Reinicie para aplicar tudo:  sudo reboot"

@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=GitHub
+Comment=Conectar sua conta do GitHub (git e GitHub CLI)
+Exec=xfce4-terminal --title="SOIA - GitHub" --geometry=96x30 -x soia github
+Icon=github
+Categories=Settings;Development;X-XFCE-SettingsDialog;X-XFCE-PersonalSettings;
+Keywords=git;github;repositório;código;
+Terminal=false

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # =============================================================================
-#  AgentOS - constrói a ISO
+#  SOIA - constrói a ISO
 #  Precisa de: Docker (Linux, WSL2 ou Docker Desktop no Windows)
 #              ou um Debian 13 com acesso root.
 #  Uso:   sudo ./build.sh
@@ -50,6 +50,6 @@ ISO="$(ls -1 "$TRAB"/*.iso 2>/dev/null | head -1 || true)"
 mkdir -p "$RAIZ/saida"
 cp build.log "$RAIZ/saida/build.log"
 [[ -n "$ISO" ]] || { echo "ERRO: a ISO não foi gerada. Veja saida/build.log"; exit 1; }
-cp "$ISO" "$RAIZ/saida/agentos-$VERSAO-amd64.iso"
-( cd "$RAIZ/saida" && sha256sum "agentos-$VERSAO-amd64.iso" > "agentos-$VERSAO-amd64.iso.sha256" )
-echo "==> Pronto: saida/agentos-$VERSAO-amd64.iso ($(du -h "$RAIZ/saida/agentos-$VERSAO-amd64.iso" | cut -f1))"
+cp "$ISO" "$RAIZ/saida/soia-$VERSAO-amd64.iso"
+( cd "$RAIZ/saida" && sha256sum "soia-$VERSAO-amd64.iso" > "soia-$VERSAO-amd64.iso.sha256" )
+echo "==> Pronto: saida/soia-$VERSAO-amd64.iso ($(du -h "$RAIZ/saida/soia-$VERSAO-amd64.iso" | cut -f1))"

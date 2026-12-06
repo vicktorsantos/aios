@@ -1,0 +1,9 @@
+button-title=SOIA
+button-icon=soia
+show-button-title=false
+show-button-icon=true
+favorites=soia-painel.desktop,soia-conversar.desktop,firefox-esr.desktop,thunar.desktop,xfce4-terminal.desktop,xfce-settings-manager.desktop
+position-search-alternate=true
+position-commands-alternate=true
+menu-width=520
+menu-height=560

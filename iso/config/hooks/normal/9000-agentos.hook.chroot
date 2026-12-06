@@ -1,7 +1,16 @@
 #!/bin/sh
-# AgentOS - roda dentro da imagem durante a construção da ISO
+# SOIA - roda dentro da imagem durante a construção da ISO
 set -e
 . /usr/lib/agentos/build-info 2>/dev/null || true
+
+# Visual estilo macOS e conexões. Instalados um a um: um pacote ausente não derruba a construção.
+export DEBIAN_FRONTEND=noninteractive
+for pacote in arc-theme papirus-icon-theme fonts-inter xfce4-whiskermenu-plugin xfce4-pulseaudio-plugin \
+              xfce4-power-manager-plugins xfce4-screenshooter pipewire-pulse wireplumber pavucontrol blueman \
+              network-manager-openvpn-gnome wireguard-tools rclone fuse3 gh; do
+  apt-get install -y --no-install-recommends "$pacote" >/dev/null 2>&1 \
+    && echo "[soia] instalado: $pacote" || echo "[soia] AVISO: pacote indisponível: $pacote"
+done
 
 /usr/lib/agentos/instalar-ollama.sh
 /usr/lib/agentos/configurar-sistema.sh
@@ -14,7 +23,7 @@ if [ "${INCLUIR_MODELO:-0}" = "1" ]; then
   for _ in $(seq 1 30); do curl -fs http://127.0.0.1:11434/api/tags >/dev/null && break; sleep 1; done
   /usr/bin/ollama pull qwen2.5:3b
   sed 's|@BASE@|qwen2.5:3b|' /usr/share/agentos/Modelfile.modelo > /tmp/Modelfile
-  /usr/bin/ollama create agentos-local -f /tmp/Modelfile
+  /usr/bin/ollama create soia-local -f /tmp/Modelfile
   kill "$PID"; wait "$PID" 2>/dev/null || true
   chown -R ollama:ollama /usr/share/ollama
 fi

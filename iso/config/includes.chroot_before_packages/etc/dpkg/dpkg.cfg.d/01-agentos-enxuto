@@ -1,4 +1,4 @@
-# AgentOS: não instala documentação, manuais e traduções que não são português/inglês
+# SOIA: não instala documentação, manuais e traduções que não são português/inglês
 path-exclude=/usr/share/doc/*
 path-include=/usr/share/doc/*/copyright
 path-exclude=/usr/share/man/*

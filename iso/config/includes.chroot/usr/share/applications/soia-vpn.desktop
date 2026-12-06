@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=VPN
+Comment=Importar VPN (OpenVPN, WireGuard) ou ligar o Tailscale
+Exec=xfce4-terminal --title="SOIA - VPN" --geometry=96x30 -x soia vpn
+Icon=network-vpn
+Categories=Settings;X-XFCE-SettingsDialog;X-XFCE-HardwareSettings;
+Keywords=vpn;openvpn;wireguard;tailscale;rede;
+Terminal=false

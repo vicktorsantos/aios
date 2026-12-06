@@ -1,5 +1,5 @@
 [Unit]
-Description=AgentOS - agente %i
+Description=SOIA - agente %i
 After=network-online.target agentos-gateway.service
 Wants=network-online.target
 ConditionPathExists=/opt/agentos/agents/%i/agent.py

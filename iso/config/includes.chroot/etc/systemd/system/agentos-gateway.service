@@ -1,5 +1,5 @@
 [Unit]
-Description=AgentOS - gateway de IA (economia de tokens)
+Description=SOIA - gateway de IA (economia de tokens)
 After=network-online.target ollama.service agentos-primeiro-boot.service
 Wants=ollama.service
 

@@ -1,5 +1,5 @@
 [Unit]
-Description=AgentOS - preparação do primeiro boot
+Description=SOIA - preparação do primeiro boot
 ConditionPathExists=!/etc/agentos/.primeiro-boot-ok
 ConditionPathExists=!/run/live/medium
 Before=ssh.service agentos-gateway.service

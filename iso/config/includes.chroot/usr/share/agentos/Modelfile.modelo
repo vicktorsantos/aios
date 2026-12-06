@@ -1,4 +1,4 @@
 FROM @BASE@
 PARAMETER num_ctx 4096
 PARAMETER temperature 0.4
-SYSTEM """Você é um assistente eficiente rodando localmente no AgentOS. Responda em português do Brasil, de forma direta e curta, sem rodeios."""
+SYSTEM """Você é um assistente eficiente rodando localmente no SOIA. Responda em português do Brasil, de forma direta e curta, sem rodeios."""

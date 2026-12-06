@@ -1,6 +1,6 @@
-"""Agente modelo do AgentOS: assistente no Telegram.
+"""Agente modelo do SOIA: assistente no Telegram.
 
-Toda chamada de IA passa pelo gateway do AgentOS (http://127.0.0.1:8090), que
+Toda chamada de IA passa pelo gateway do SOIA (http://127.0.0.1:8090), que
 economiza tokens sozinho: cache, IA local para perguntas simples, cache de prompt,
 resumo de conversas longas e limite de gasto diário.
 
@@ -9,7 +9,7 @@ MODELO no .env:
   local              sempre a IA local (grátis)
   claude-haiku-5-5   sempre a nuvem (ou outro modelo Claude)
 
-Configuração:  agentos config <nome>
+Configuração:  soia config <nome>
 Este arquivo é o ponto de partida: adapte a função `responder` para outras tarefas.
 Também dá para usar o SDK oficial:
   anthropic.Anthropic(base_url=os.environ["AGENTOS_GATEWAY"], api_key=os.environ["AGENTOS_TOKEN"])
@@ -62,7 +62,7 @@ historico = carrega_hist()
 
 # --------------------------------------------------------------------- IA ---
 def ia(mensagens: list[dict], sistema: str = INSTRUCOES, modelo: str = MODELO, max_tokens: int = MAX_TOKENS) -> str:
-    """Chama a IA pelo gateway do AgentOS (formato da API Anthropic)."""
+    """Chama a IA pelo gateway do SOIA (formato da API Anthropic)."""
     r = sessao.post(
         f"{GATEWAY}/v1/messages",
         headers={"x-api-key": TOKEN, "anthropic-version": "2023-06-01"},
@@ -163,7 +163,7 @@ def main() -> None:
     if TG_TOKEN:
         loop_telegram()
         return
-    log.warning("TELEGRAM_TOKEN não configurado. Rode 'agentos config %s' e preencha. Aguardando...", NOME)
+    log.warning("TELEGRAM_TOKEN não configurado. Rode 'soia config %s' e preencha. Aguardando...", NOME)
     while True:
         time.sleep(600)
         log.info("ainda aguardando configuração (TELEGRAM_TOKEN vazio)")

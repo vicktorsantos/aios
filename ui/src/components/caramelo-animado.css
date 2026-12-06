@@ -1,0 +1,100 @@
+/* Caramelo animado. Cada parte do corpo gira em torno da própria articulação (transform-box: view-box).
+   Os gestos seguem a linguagem corporal canina: ver docs/design/caramelo.md */
+.dog * {
+  transform-box: view-box;
+}
+.dog .p {
+  transition: transform 320ms var(--ease-out), opacity 200ms ease;
+}
+.dog .corpo-todo { transform-origin: 100px 206px; }
+.dog .cabeca { transform-origin: 100px 112px; }
+.dog .orelha-e { transform-origin: 75px 50px; }
+.dog .orelha-d { transform-origin: 125px 50px; }
+.dog .cauda { transform-origin: 134px 182px; }
+.dog .olhos { transform-origin: 100px 68px; }
+.dog .nariz { transform-origin: 100px 84px; }
+.dog .frente { transform-origin: 100px 200px; }
+.dog .lingua, .dog .boca-aberta, .dog .olhos-brancos, .dog .zzz, .dog .olhos-felizes { opacity: 0; }
+
+/* ---------- calmo (confiante e relaxado): respira, pisca, rabo balança devagar ---------- */
+.dog .corpo-todo { animation: respirar 3.2s ease-in-out infinite; }
+.dog .olhos { animation: piscar 4.6s infinite; }
+.dog[data-humor="calmo"] .cauda { animation: rabo-devagar 2.4s ease-in-out infinite alternate; }
+.dog[data-humor="calmo"] .orelha-e { animation: orelha-tique 7s ease-in-out infinite; }
+
+/* ---------- feliz (agradeceu / carinho): rabo rápido, língua de fora, olhinhos fechados, pulinhos ---------- */
+.dog[data-humor="feliz"] .cauda { animation: rabo-rapido 0.22s ease-in-out infinite alternate; }
+.dog[data-humor="feliz"] .corpo-todo { animation: pulinho 0.5s var(--ease-out) infinite alternate; }
+.dog[data-humor="feliz"] .lingua { opacity: 1; }
+.dog[data-humor="feliz"] .olhos { opacity: 0; animation: none; }
+.dog[data-humor="feliz"] .olhos-felizes { opacity: 1; }
+.dog[data-humor="feliz"] .orelha-e { transform: rotate(18deg); }
+.dog[data-humor="feliz"] .orelha-d { transform: rotate(-18deg); }
+
+/* ---------- atento (chamaram o nome): orelhas em pé, cabeça erguida, rabo parado e alto ---------- */
+.dog[data-humor="atento"] .orelha-e { transform: rotate(58deg); }
+.dog[data-humor="atento"] .orelha-d { transform: rotate(-58deg); }
+.dog[data-humor="atento"] .cabeca { transform: translateY(-4px); }
+.dog[data-humor="atento"] .cauda { transform: rotate(-14deg); }
+.dog[data-humor="atento"] .olhos { animation: none; transform: scale(1.12); }
+
+/* ---------- pensando (a IA está respondendo): inclina a cabeça de um lado para o outro e fareja ---------- */
+.dog[data-humor="pensando"] .cabeca { animation: inclinar 2.6s ease-in-out infinite; }
+.dog[data-humor="pensando"] .orelha-e { transform: rotate(30deg); }
+.dog[data-humor="pensando"] .nariz { animation: farejar 0.9s ease-in-out infinite; }
+.dog[data-humor="pensando"] .cauda { animation: rabo-devagar 1.6s ease-in-out infinite alternate; }
+
+/* ---------- assustado (erro): corpo abaixado, orelhas para baixo, rabo encolhido, olhos arregalados, ofegante ---------- */
+.dog[data-humor="assustado"] .corpo-todo { animation: ofegar 0.45s ease-in-out infinite; transform: translateY(8px) scaleY(0.94); }
+.dog[data-humor="assustado"] .orelha-e { transform: rotate(-24deg); }
+.dog[data-humor="assustado"] .orelha-d { transform: rotate(24deg); }
+.dog[data-humor="assustado"] .cauda { transform: rotate(78deg); }
+.dog[data-humor="assustado"] .cabeca { transform: translateY(6px); }
+.dog[data-humor="assustado"] .olhos-brancos { opacity: 1; }
+.dog[data-humor="assustado"] .boca-aberta { opacity: 1; }
+
+/* ---------- brincando (convite para brincar): abaixa a frente, traseiro alto, rabo abanando ---------- */
+.dog[data-humor="brincando"] .frente { animation: reverencia 1.1s var(--ease-out) infinite alternate; }
+.dog[data-humor="brincando"] .cauda { animation: rabo-rapido 0.26s ease-in-out infinite alternate; }
+.dog[data-humor="brincando"] .lingua { opacity: 1; }
+.dog[data-humor="brincando"] .orelha-e { transform: rotate(28deg); }
+.dog[data-humor="brincando"] .orelha-d { transform: rotate(-28deg); }
+
+/* ---------- bocejando (sinal de calma, de vez em quando) ---------- */
+.dog[data-humor="bocejando"] .boca-aberta { opacity: 1; transform: scaleY(1.25); }
+.dog[data-humor="bocejando"] .olhos { animation: none; transform: scaleY(0.1); }
+.dog[data-humor="bocejando"] .cabeca { transform: rotate(-6deg) translateY(-2px); }
+.dog[data-humor="bocejando"] .orelha-e { transform: rotate(-10deg); }
+.dog[data-humor="bocejando"] .orelha-d { transform: rotate(10deg); }
+
+/* ---------- dormindo (relaxado, deitado): cabeça baixa, olhos fechados, respiração lenta, zzz ---------- */
+.dog[data-humor="dormindo"] .corpo-todo { animation: respirar 5s ease-in-out infinite; }
+.dog[data-humor="dormindo"] .frente { transform: translateY(10px); }
+.dog[data-humor="dormindo"] .cabeca { transform: translateY(14px) rotate(-8deg); }
+.dog[data-humor="dormindo"] .olhos { animation: none; transform: scaleY(0.08); }
+.dog[data-humor="dormindo"] .orelha-e { transform: rotate(-12deg); }
+.dog[data-humor="dormindo"] .orelha-d { transform: rotate(12deg); }
+.dog[data-humor="dormindo"] .cauda { transform: rotate(62deg); }
+.dog[data-humor="dormindo"] .zzz { opacity: 1; }
+.dog[data-humor="dormindo"] .zzz text { animation: zzz 3s ease-in-out infinite; }
+.dog[data-humor="dormindo"] .zzz text:nth-child(2) { animation-delay: 1s; }
+.dog[data-humor="dormindo"] .zzz text:nth-child(3) { animation-delay: 2s; }
+
+@keyframes respirar { 50% { transform: scaleY(1.018); } }
+@keyframes piscar { 0%, 94%, 100% { transform: scaleY(1); } 96% { transform: scaleY(0.1); } }
+@keyframes rabo-devagar { from { transform: rotate(-8deg); } to { transform: rotate(10deg); } }
+@keyframes rabo-rapido { from { transform: rotate(-30deg); } to { transform: rotate(22deg); } }
+@keyframes pulinho { from { transform: translateY(0); } to { transform: translateY(-5px); } }
+@keyframes orelha-tique { 0%, 88%, 100% { transform: rotate(0); } 91% { transform: rotate(14deg); } 94% { transform: rotate(-3deg); } }
+@keyframes inclinar { 0%, 100% { transform: rotate(-11deg); } 50% { transform: rotate(9deg); } }
+@keyframes farejar { 50% { transform: scale(1.14, 1.06); } }
+@keyframes ofegar { 0%, 100% { transform: translateY(8px) scaleY(0.94); } 50% { transform: translateY(8px) scaleY(0.955); } }
+@keyframes reverencia { from { transform: translateY(0) rotate(0); } to { transform: translateY(14px) rotate(-3deg); } }
+@keyframes zzz { 0% { opacity: 0; transform: translate(0, 0); } 30% { opacity: 1; } 100% { opacity: 0; transform: translate(10px, -22px); } }
+
+/* Movimento reduzido: mantém as POSES (orelhas, rabo, olhos dizem o humor), tira os movimentos repetitivos */
+@media (prefers-reduced-motion: reduce) {
+  .dog *, .dog .p { animation: none !important; transition: opacity 150ms ease !important; }
+  .dog[data-humor="feliz"] .cauda { transform: rotate(-20deg); }
+  .dog[data-humor="dormindo"] .zzz text { opacity: 0.8; }
+}

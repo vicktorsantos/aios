@@ -1,0 +1,184 @@
+@import "tailwindcss";
+@import "@fontsource-variable/inter/wght.css";
+@import "@fontsource/montserrat/latin-800.css";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* Tokens derivados do logotipo SOIA / Caramelo. Contrastes em docs/design/painel-soia.md */
+:root {
+  --fundo: #fbf8f4;
+  --superficie: #ffffff;
+  --superficie-2: #f4eee6;
+  --borda: #e7ded2;
+  --texto: #13223a;
+  --texto-suave: #5b6b80;
+  --marca: #c3784c;
+  --acao: #a35a2e;
+  --acao-hover: #8f4e27;
+  --acao-texto: #ffffff;
+  --creme: #f6dec6;
+  --tinta: #13223a;
+  --ardosia: #344864;
+  --sucesso: #1f7a4d;
+  --aviso: #b54708;
+  --perigo: #b42318;
+  --serie-gasto: #c3784c;
+  --serie-economia: #3f6db3;
+
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+  color-scheme: light;
+}
+
+.dark {
+  --fundo: #0e1726;
+  --superficie: #152238;
+  --superficie-2: #1b2b45;
+  --borda: #24344d;
+  --texto: #eef2f7;
+  --texto-suave: #93a3b8;
+  --acao: #e0976a;
+  --acao-hover: #eba77d;
+  --acao-texto: #0e1726;
+  --creme: #3a2a20;
+  --sucesso: #4cc38a;
+  --aviso: #fdb022;
+  --perigo: #f97066;
+  --serie-economia: #6f94d6;
+  color-scheme: dark;
+}
+
+@theme inline {
+  --color-fundo: var(--fundo);
+  --color-superficie: var(--superficie);
+  --color-superficie-2: var(--superficie-2);
+  --color-borda: var(--borda);
+  --color-texto: var(--texto);
+  --color-texto-suave: var(--texto-suave);
+  --color-marca: var(--marca);
+  --color-acao: var(--acao);
+  --color-acao-hover: var(--acao-hover);
+  --color-acao-texto: var(--acao-texto);
+  --color-creme: var(--creme);
+  --color-tinta: var(--tinta);
+  --color-ardosia: var(--ardosia);
+  --color-sucesso: var(--sucesso);
+  --color-aviso: var(--aviso);
+  --color-perigo: var(--perigo);
+  --font-sans: "Inter Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Montserrat", "Inter Variable", ui-sans-serif, sans-serif;
+  --font-mono: ui-monospace, "JetBrains Mono", "DejaVu Sans Mono", monospace;
+}
+
+@layer base {
+  * {
+    border-color: var(--borda);
+  }
+  html {
+    -webkit-tap-highlight-color: transparent;
+  }
+  body {
+    background: var(--fundo);
+    color: var(--texto);
+    font-family: var(--font-sans);
+    font-feature-settings: "cv11", "ss01";
+    -webkit-font-smoothing: antialiased;
+  }
+  :focus-visible {
+    outline: 2px solid var(--marca);
+    outline-offset: 2px;
+  }
+  ::selection {
+    background: color-mix(in oklab, var(--marca) 35%, transparent);
+  }
+}
+
+/* Sheet (painel lateral). O Radix espera a animação terminar antes de desmontar,
+   por isso aqui são keyframes. Saída (200ms) mais rápida que a entrada (280ms). */
+.sheet-conteudo[data-state="open"] {
+  animation: sheet-entra 280ms var(--ease-drawer) both;
+}
+.sheet-conteudo[data-state="closed"] {
+  animation: sheet-sai 200ms var(--ease-out) both;
+}
+.sheet-fundo[data-state="open"] {
+  animation: fade 200ms ease both;
+}
+.sheet-fundo[data-state="closed"] {
+  animation: fade 150ms ease reverse both;
+}
+@keyframes sheet-entra {
+  from {
+    transform: translateX(100%);
+  }
+}
+@keyframes sheet-sai {
+  to {
+    transform: translateX(100%);
+  }
+}
+
+/* Select: abre a partir do gatilho (transform-origin do Radix) */
+.select-conteudo[data-state="open"] {
+  transform-origin: var(--radix-select-content-transform-origin);
+  animation: pop 150ms var(--ease-out) both;
+}
+@keyframes pop {
+  from {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+}
+
+/* Mensagens novas do chat: entrada sutil, só opacidade + 4px */
+.entra {
+  animation: entra 180ms var(--ease-out) both;
+}
+@keyframes entra {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+
+/* Cursor de digitação da IA */
+.cursor-ia::after {
+  content: "";
+  display: inline-block;
+  width: 0.5ch;
+  height: 1em;
+  margin-left: 2px;
+  vertical-align: -0.15em;
+  background: var(--marca);
+  animation: pisca 1s steps(1) infinite;
+}
+@keyframes pisca {
+  50% {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .entra {
+    animation: fade 150ms ease both;
+  }
+  .sheet-conteudo[data-state="open"],
+  .select-conteudo[data-state="open"] {
+    animation: fade 150ms ease both;
+  }
+  .sheet-conteudo[data-state="closed"] {
+    animation: fade 120ms ease reverse both;
+  }
+  .cursor-ia::after {
+    animation: none;
+  }
+  *,
+  *::before {
+    scroll-behavior: auto !important;
+  }
+}
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+}

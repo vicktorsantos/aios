@@ -1,17 +1,17 @@
 #!/bin/sh
-# AgentOS - traduz e personaliza os menus de boot da ISO (melhor esforço: não interrompe a construção)
+# SOIA - traduz e personaliza os menus de boot da ISO (melhor esforço: não interrompe a construção)
 if [ -d binary ]; then cd binary || exit 0; fi
 find boot isolinux -name '*.cfg' 2>/dev/null | while IFS= read -r f; do
   sed -i \
-    -e 's/Live system/Experimentar o AgentOS/g' \
+    -e 's/Live system/Experimentar o SOIA/g' \
     -e 's/fail-safe mode/modo de seguranca/g' \
-    -e 's/Start installer with speech synthesis/Instalar o AgentOS com leitura de tela/g' \
-    -e 's/Start installer with \^speech synthesis/Instalar o AgentOS com ^leitura de tela/g' \
+    -e 's/Start installer with speech synthesis/Instalar o SOIA com leitura de tela/g' \
+    -e 's/Start installer with \^speech synthesis/Instalar o SOIA com ^leitura de tela/g' \
     -e 's/Installer with speech synthesis/Instalador com leitura de tela/g' \
     -e 's/Installer with \^speech synthesis/Instalador com ^leitura de tela/g' \
     -e 's/ with \^speech synthesis/ com ^leitura de tela/g' \
-    -e 's/Start installer/Instalar o AgentOS/g' \
-    -e 's/Start \^installer/^Instalar o AgentOS/g' \
+    -e 's/Start installer/Instalar o SOIA/g' \
+    -e 's/Start \^installer/^Instalar o SOIA/g' \
     -e 's/Graphical installer/Instalador grafico/g' \
     -e 's/Text installer/Instalador em modo texto/g' \
     -e 's/ with dark theme/ (tema escuro)/g' \
@@ -25,14 +25,14 @@ find boot isolinux -name '*.cfg' 2>/dev/null | while IFS= read -r f; do
     -e 's/Rescue mode/Modo de recuperacao/g' \
     -e "s/'Install'/'Instalar'/g" \
     -e 's/label \^Install$/label ^Instalar/' \
-    -e 's/menu title Boot menu/menu title AgentOS/' \
+    -e 's/menu title Boot menu/menu title SOIA/' \
     -e 's/\^Utilities/^Utilitarios/g' \
     -e 's/menu title Utilities/menu title Utilitarios/g' \
     -e 's/\^Back\.\./^Voltar../g' \
     -e 's/UEFI Firmware Settings/Configuracoes do firmware (UEFI)/g' \
     -e 's/Verify integrity of the boot medium/Verificar integridade do pendrive/g' \
-    -e 's/Debian GNU\/Linux/AgentOS/g' \
-    -e 's/Debian Live/AgentOS/g' "$f" 2>/dev/null || true
+    -e 's/Debian GNU\/Linux/SOIA/g' \
+    -e 's/Debian Live/SOIA/g' "$f" 2>/dev/null || true
 done
 for s in ../chroot/usr/share/agentos/splash.png chroot/usr/share/agentos/splash.png; do
   if [ -f "$s" ]; then

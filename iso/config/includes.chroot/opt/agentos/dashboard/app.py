@@ -1,58 +1,112 @@
-"""AgentOS - painel web.
+"""SOIA - painel web (backend).
 
-Mostra o estado do notebook e dos agentes, e permite ligar, desligar,
-reiniciar e ler os logs de cada agente. Protegido por usuário e senha.
+Serve a interface (pasta ui/, gerada pelo build em React) e a API usada por ela:
+estado do sistema, agentes, consumo de tokens, lista de modelos e chat com qualquer IA
+pelo gateway. Login por sessão (cookie HttpOnly), sem expor chaves de API.
 """
+from __future__ import annotations
+
+import asyncio
 import hashlib
 import hmac
 import json
 import os
 import re
+import secrets
 import sqlite3
 import subprocess
 import time
 import urllib.request
 from pathlib import Path
 
+import httpx
 import psutil
-from fastapi import Depends, FastAPI, HTTPException, status
-from fastapi.responses import HTMLResponse
-from fastapi.security import HTTPBasic, HTTPBasicCredentials
+from fastapi import Depends, FastAPI, HTTPException, Request, Response
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from starlette.background import BackgroundTask
 
 AGENTES_DIR = Path(os.environ.get("AGENTOS_AGENTES", "/opt/agentos/agents"))
 CTL = os.environ.get("AGENTOS_CTL", "/opt/agentos/bin/agentos-ctl")
 OLLAMA_URL = os.environ.get("OLLAMA_URL", "http://127.0.0.1:11434")
 GATEWAY_URL = os.environ.get("AGENTOS_GATEWAY", "http://127.0.0.1:8090")
 DB_GATEWAY = os.environ.get("AGENTOS_GATEWAY_DB", "/var/lib/agentos-gateway/gateway.db")
+SEGREDO_ARQ = Path(os.environ.get("AGENTOS_SEGREDO", "/etc/agentos/gateway.secret"))
+UI_DIR = Path(os.environ.get("SOIA_UI", Path(__file__).parent / "ui"))
 USUARIO = os.environ.get("PAINEL_USUARIO", "admin")
 SENHA_HASH = os.environ.get("PAINEL_SENHA_HASH", "")  # salt_hex:hash_hex (pbkdf2-sha256)
+SESSAO_HORAS = 12
+COOKIE = "soia_sessao"
 NOME_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,31}$")
 ACOES = {"iniciar", "parar", "reiniciar"}
 
-app = FastAPI(title="AgentOS", docs_url=None, redoc_url=None, openapi_url=None)
-seguranca = HTTPBasic(realm="AgentOS")
-_logins_ok: set[str] = set()
+app = FastAPI(title="SOIA", docs_url=None, redoc_url=None, openapi_url=None)
+_sessoes: dict[str, float] = {}
+_cliente: httpx.AsyncClient | None = None
 
 
-def autentica(cred: HTTPBasicCredentials = Depends(seguranca)) -> str:
-    chave = hashlib.sha256(f"{cred.username}\0{cred.password}".encode()).hexdigest()
-    if chave in _logins_ok:
-        return cred.username
-    ok = False
+def cliente() -> httpx.AsyncClient:
+    global _cliente
+    if _cliente is None:
+        _cliente = httpx.AsyncClient(timeout=httpx.Timeout(900, connect=5))
+    return _cliente
+
+
+# ---------------------------------------------------------------- sessão ---
+def _senha_ok(usuario: str, senha: str) -> bool:
     try:
         salt_hex, hash_hex = SENHA_HASH.split(":", 1)
-        calc = hashlib.pbkdf2_hmac("sha256", cred.password.encode(), bytes.fromhex(salt_hex), 200_000).hex()
-        ok = hmac.compare_digest(cred.username, USUARIO) and hmac.compare_digest(calc, hash_hex)
+        calc = hashlib.pbkdf2_hmac("sha256", senha.encode(), bytes.fromhex(salt_hex), 200_000).hex()
     except ValueError:
-        ok = False
-    if not ok:
-        time.sleep(1.5)  # dificulta tentativas de adivinhar a senha
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Usuário ou senha incorretos",
-                            headers={"WWW-Authenticate": 'Basic realm="AgentOS"'})
-    _logins_ok.add(chave)
-    return cred.username
+        return False
+    return hmac.compare_digest(usuario, USUARIO) & hmac.compare_digest(calc, hash_hex)
 
 
+def sessao(req: Request) -> str:
+    tok = req.cookies.get(COOKIE, "")
+    exp = _sessoes.get(tok)
+    if not exp or exp < time.time():
+        _sessoes.pop(tok, None)
+        raise HTTPException(401, "Sessão expirada. Entre de novo.")
+    # proteção contra CSRF: ações exigem um cabeçalho que outro site não consegue enviar
+    if req.method != "GET" and req.headers.get("x-soia") != "1":
+        raise HTTPException(403, "Requisição recusada")
+    return tok
+
+
+@app.post("/api/login")
+async def login(req: Request):
+    try:
+        d = await req.json()
+    except ValueError:
+        d = {}
+    if not _senha_ok(str(d.get("usuario", "")), str(d.get("senha", ""))):
+        await asyncio.sleep(1.5)  # dificulta tentativas de adivinhar a senha
+        raise HTTPException(401, "Usuário ou senha incorretos.")
+    tok = secrets.token_urlsafe(32)
+    agora = time.time()
+    for t, e in list(_sessoes.items()):
+        if e < agora:
+            _sessoes.pop(t, None)
+    _sessoes[tok] = agora + SESSAO_HORAS * 3600
+    r = JSONResponse({"ok": True, "usuario": USUARIO})
+    r.set_cookie(COOKIE, tok, max_age=SESSAO_HORAS * 3600, httponly=True, samesite="strict", path="/")
+    return r
+
+
+@app.post("/api/logout")
+def logout(req: Request, _: str = Depends(sessao)):
+    _sessoes.pop(req.cookies.get(COOKIE, ""), None)
+    r = JSONResponse({"ok": True})
+    r.delete_cookie(COOKIE, path="/")
+    return r
+
+
+@app.get("/api/eu")
+def eu(_: str = Depends(sessao)):
+    return {"usuario": USUARIO}
+
+
+# ---------------------------------------------------------------- sistema ---
 def _run(cmd: list[str], timeout: int = 15) -> subprocess.CompletedProcess:
     return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
 
@@ -64,10 +118,9 @@ def _valida(nome: str) -> str:
 
 
 def _estado_agente(nome: str) -> dict:
-    unit = f"agentos-agent@{nome}.service"
-    props = {}
+    props: dict[str, str] = {}
     try:
-        r = _run(["systemctl", "show", unit, "-p", "ActiveState", "-p", "SubState",
+        r = _run(["systemctl", "show", f"agentos-agent@{nome}.service", "-p", "ActiveState", "-p", "SubState",
                   "-p", "MemoryCurrent", "-p", "UnitFileState", "-p", "ActiveEnterTimestamp", "-p", "NRestarts"])
         for linha in r.stdout.splitlines():
             if "=" in linha:
@@ -76,191 +129,197 @@ def _estado_agente(nome: str) -> dict:
     except (OSError, subprocess.SubprocessError):
         pass
     mem = props.get("MemoryCurrent", "")
-    env = AGENTES_DIR / nome / ".env"
     return {
         "nome": nome,
         "estado": props.get("ActiveState", "desconhecido"),
-        "sub": props.get("SubState", ""),
         "no_boot": props.get("UnitFileState") == "enabled",
         "memoria_mb": round(int(mem) / 1048576, 1) if mem.isdigit() else None,
         "desde": props.get("ActiveEnterTimestamp", ""),
-        "reinicios": props.get("NRestarts", "0"),
-        "modificado": time.strftime("%d/%m %H:%M", time.localtime(env.stat().st_mtime)) if env.exists() else "",
+        "reinicios": int(props.get("NRestarts", "0") or 0),
     }
 
 
-def _ollama() -> dict:
+def _json_url(url: str, timeout: float = 1.5):
     try:
-        with urllib.request.urlopen(f"{OLLAMA_URL}/api/tags", timeout=1.5) as r:
-            dados = json.load(r)
-        return {"ativo": True, "modelos": [m.get("name") for m in dados.get("models", [])]}
-    except Exception:
-        return {"ativo": False, "modelos": []}
-
-
-def _gateway() -> dict:
-    try:
-        with urllib.request.urlopen(f"{GATEWAY_URL}/saude", timeout=1.5) as r:
-            return {"ativo": True, **json.load(r)}
-    except Exception:
-        return {"ativo": False}
-
-
-def _uso() -> dict:
-    """Consumo de tokens registrado pelo gateway: hoje (por agente) e últimos 30 dias."""
-    vazio = {"hoje": {}, "total_hoje": {}, "mes": {}}
-    if not os.path.exists(DB_GATEWAY):
-        return vazio
-    try:
-        con = sqlite3.connect(f"file:{DB_GATEWAY}?mode=ro", uri=True, timeout=2)
-        hoje = time.strftime("%Y-%m-%d")
-        mes = time.strftime("%Y-%m-%d", time.localtime(time.time() - 29 * 86400))
-        sql = ("SELECT agente, COUNT(*), SUM(origem='local'), SUM(origem='cache'), SUM(origem='nuvem'), "
-               "SUM(entrada+cache_lido+cache_escrito), SUM(saida), SUM(custo), SUM(economia) FROM uso WHERE dia >= ? GROUP BY agente")
-        def linhas(desde):
-            out = {}
-            for r in con.execute(sql, (desde,)):
-                v = [x or 0 for x in r[1:]]
-                out[r[0]] = {"chamadas": v[0], "local": v[1], "cache": v[2], "nuvem": v[3], "tok_entrada": v[4],
-                             "tok_saida": v[5], "custo": round(v[6], 4), "economia": round(v[7], 4)}
-            return out
-        def soma(d):
-            t = {"chamadas": 0, "local": 0, "cache": 0, "nuvem": 0, "tok_entrada": 0, "tok_saida": 0, "custo": 0.0, "economia": 0.0}
-            for v in d.values():
-                for k in t:
-                    t[k] += v[k]
-            t["custo"], t["economia"] = round(t["custo"], 4), round(t["economia"], 4)
-            return t
-        h, m = linhas(hoje), linhas(mes)
-        con.close()
-        return {"hoje": h, "total_hoje": soma(h), "mes": soma(m)}
-    except sqlite3.Error:
-        return vazio
-
-
-def _temperatura():
-    try:
-        temps = psutil.sensors_temperatures()
-        valores = [t.current for lista in temps.values() for t in lista if t.current]
-        return round(max(valores)) if valores else None
+        with urllib.request.urlopen(url, timeout=timeout) as r:
+            return json.load(r)
     except Exception:
         return None
 
 
+def _temperatura():
+    try:
+        vals = [t.current for lst in psutil.sensors_temperatures().values() for t in lst if t.current]
+        return round(max(vals)) if vals else None
+    except Exception:
+        return None
+
+
+def _db():
+    if not os.path.exists(DB_GATEWAY):
+        return None
+    try:
+        return sqlite3.connect(f"file:{DB_GATEWAY}?mode=ro", uri=True, timeout=2)
+    except sqlite3.Error:
+        return None
+
+
+_SQL_USO = ("SELECT {g}, COUNT(*), SUM(origem='local'), SUM(origem='cache'), SUM(origem='nuvem'), "
+            "SUM(entrada+cache_lido+cache_escrito), SUM(saida), SUM(custo), SUM(economia) FROM uso WHERE dia >= ? GROUP BY {g}")
+
+
+def _linha_uso(r) -> dict:
+    v = [x or 0 for x in r[1:]]
+    return {"chamadas": v[0], "local": v[1], "cache": v[2], "nuvem": v[3], "tok_entrada": v[4],
+            "tok_saida": v[5], "custo": round(v[6], 6), "economia": round(v[7], 6)}
+
+
+def _dia(offset: int) -> str:
+    return time.strftime("%Y-%m-%d", time.localtime(time.time() - offset * 86400))
+
+
+def _uso() -> dict:
+    vazio = {"hoje": {}, "total_hoje": _linha_uso([None] * 9), "mes": _linha_uso([None] * 9)}
+    con = _db()
+    if not con:
+        return vazio
+    try:
+        hoje = {r[0]: _linha_uso(r) for r in con.execute(_SQL_USO.format(g="agente"), (_dia(0),))}
+        tot_h = con.execute(_SQL_USO.format(g="'t'"), (_dia(0),)).fetchone()
+        tot_m = con.execute(_SQL_USO.format(g="'t'"), (_dia(29),)).fetchone()
+        return {"hoje": hoje, "total_hoje": _linha_uso(tot_h) if tot_h else vazio["total_hoje"],
+                "mes": _linha_uso(tot_m) if tot_m else vazio["mes"]}
+    except sqlite3.Error:
+        return vazio
+    finally:
+        con.close()
+
+
 @app.get("/api/estado")
-def estado(_: str = Depends(autentica)):
-    mem = psutil.virtual_memory()
-    swap = psutil.swap_memory()
-    disco = psutil.disk_usage("/")
+def estado(_: str = Depends(sessao)):
+    mem, swap, disco = psutil.virtual_memory(), psutil.swap_memory(), psutil.disk_usage("/")
     bat = psutil.sensors_battery() if hasattr(psutil, "sensors_battery") else None
     agentes = sorted(p.name for p in AGENTES_DIR.iterdir() if p.is_dir()) if AGENTES_DIR.exists() else []
+    tags = _json_url(f"{OLLAMA_URL}/api/tags")
+    gw = _json_url(f"{GATEWAY_URL}/saude")
     return {
         "sistema": {
-            "cpu": psutil.cpu_percent(interval=0.3),
-            "carga": [round(x, 2) for x in os.getloadavg()],
-            "mem_usada_gb": round((mem.total - mem.available) / 1e9, 1),
-            "mem_total_gb": round(mem.total / 1e9, 1),
-            "mem_pct": mem.percent,
-            "swap_pct": swap.percent,
-            "disco_usado_gb": round(disco.used / 1e9, 1),
-            "disco_total_gb": round(disco.total / 1e9, 1),
-            "disco_pct": disco.percent,
-            "temperatura": _temperatura(),
-            "bateria": round(bat.percent) if bat else None,
-            "na_tomada": bat.power_plugged if bat else None,
+            "cpu": psutil.cpu_percent(interval=0.2),
+            "mem_usada_gb": round((mem.total - mem.available) / 1e9, 1), "mem_total_gb": round(mem.total / 1e9, 1),
+            "mem_pct": mem.percent, "swap_pct": swap.percent,
+            "disco_usado_gb": round(disco.used / 1e9, 1), "disco_total_gb": round(disco.total / 1e9, 1),
+            "disco_pct": disco.percent, "temperatura": _temperatura(),
+            "bateria": round(bat.percent) if bat else None, "na_tomada": bat.power_plugged if bat else None,
             "ligado_ha_h": round((time.time() - psutil.boot_time()) / 3600, 1),
         },
-        "ollama": _ollama(),
-        "gateway": _gateway(),
+        "ia_local": {"ativa": tags is not None, "modelos": [m.get("name") for m in (tags or {}).get("models", [])]},
+        "gateway": {"ativo": gw is not None, **(gw or {})},
         "uso": _uso(),
         "agentes": [_estado_agente(n) for n in agentes],
     }
 
 
+@app.get("/api/uso/dias")
+def uso_por_dia(dias: int = 14, _: str = Depends(sessao)):
+    dias = max(1, min(dias, 90))
+    serie = {_dia(i): _linha_uso([None] * 9) for i in range(dias - 1, -1, -1)}
+    con = _db()
+    if con:
+        try:
+            for r in con.execute(_SQL_USO.format(g="dia"), (_dia(dias - 1),)):
+                if r[0] in serie:
+                    serie[r[0]] = _linha_uso(r)
+        except sqlite3.Error:
+            pass
+        finally:
+            con.close()
+    return {"dias": [{"dia": d, **v} for d, v in serie.items()]}
+
+
 @app.post("/api/agentes/{nome}/{acao}")
-def controla(nome: str, acao: str, _: str = Depends(autentica)):
+def controla(nome: str, acao: str, _: str = Depends(sessao)):
     _valida(nome)
     if acao not in ACOES:
         raise HTTPException(400, "Ação inválida")
     r = _run(["sudo", "-n", CTL, acao, nome], timeout=60)
     if r.returncode != 0:
-        raise HTTPException(500, (r.stderr or r.stdout or "falhou").strip()[-500:])
+        raise HTTPException(500, (r.stderr or r.stdout or "falhou").strip()[-300:])
     return {"ok": True}
 
 
 @app.get("/api/agentes/{nome}/logs")
-def logs(nome: str, linhas: int = 150, _: str = Depends(autentica)):
+def logs(nome: str, linhas: int = 200, _: str = Depends(sessao)):
     _valida(nome)
     linhas = max(10, min(linhas, 1000))
     r = _run(["journalctl", "-u", f"agentos-agent@{nome}.service", "-n", str(linhas), "--no-pager", "-o", "short-iso"])
     return {"logs": r.stdout or r.stderr}
 
 
-@app.get("/", response_class=HTMLResponse)
-def inicio(_: str = Depends(autentica)):
-    return PAGINA
+# ------------------------------------------------------ IA (via gateway) ---
+def _token_painel() -> str:
+    try:
+        s = SEGREDO_ARQ.read_bytes().strip()
+    except OSError:
+        raise HTTPException(503, "O SOIA ainda não foi configurado. Rode: sudo soia setup")
+    return "ag-painel-" + hmac.new(s, b"painel", hashlib.sha256).hexdigest()[:32]
 
 
-PAGINA = """<!doctype html>
-<html lang="pt-BR"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>AgentOS</title>
-<style>
-:root{--bg:#0f1115;--card:#171a21;--borda:#262a33;--txt:#e6e8ec;--sub:#8b93a1;--ok:#3ecf8e;--err:#ef5b5b;--warn:#f5b84a;--ac:#6c8cff}
-*{box-sizing:border-box}body{margin:0;font:14px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--txt)}
-header{display:flex;align-items:center;justify-content:space-between;padding:16px 22px;border-bottom:1px solid var(--borda)}
-h1{font-size:18px;margin:0;letter-spacing:.3px}h1 span{color:var(--ac)}
-main{max-width:1100px;margin:0 auto;padding:20px}
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:22px}
-.card{background:var(--card);border:1px solid var(--borda);border-radius:10px;padding:14px}
-.rot{color:var(--sub);font-size:12px;text-transform:uppercase;letter-spacing:.6px}.val{font-size:22px;font-weight:600;margin-top:4px}
-.barra{height:5px;background:var(--borda);border-radius:3px;margin-top:8px;overflow:hidden}.barra i{display:block;height:100%;background:var(--ac)}
-h2{font-size:15px;margin:0 0 10px}
-table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:10px 8px;border-bottom:1px solid var(--borda)}th{color:var(--sub);font-weight:500;font-size:12px}
-.pill{display:inline-flex;align-items:center;gap:6px}.pill:before{content:"";width:8px;height:8px;border-radius:50%;background:var(--sub)}
-.active:before{background:var(--ok)}.failed:before{background:var(--err)}.activating:before{background:var(--warn)}
-button{background:#222733;color:var(--txt);border:1px solid var(--borda);border-radius:6px;padding:5px 10px;cursor:pointer;font:inherit;font-size:13px;margin-right:4px}
-button:hover{border-color:var(--ac)}
-pre{background:#0b0d10;border:1px solid var(--borda);border-radius:8px;padding:12px;max-height:420px;overflow:auto;font-size:12px;white-space:pre-wrap;word-break:break-word}
-.sub{color:var(--sub);font-size:12px}
-</style></head><body>
-<header><h1><span>●</span> AgentOS</h1><div class="sub" id="ollama"></div></header>
-<main>
-<div class="grid" id="sis"></div>
-<div class="card" style="margin-bottom:16px"><h2>Tokens e custo <span class="sub" id="gw"></span></h2><div class="grid" id="tok" style="margin:0"></div></div>
-<div class="card"><h2>Agentes</h2>
-<table><thead><tr><th>Agente</th><th>Estado</th><th>Memória</th><th>Hoje (IA)</th><th>Custo hoje</th><th></th></tr></thead><tbody id="ag"></tbody></table>
-<p class="sub">Para criar um agente, no terminal do notebook: <code>agentos novo &lt;nome&gt;</code></p></div>
-<div class="card" id="logbox" style="margin-top:16px;display:none"><h2 id="logtit"></h2><pre id="log"></pre></div>
-</main>
-<script>
-const nomes={active:"rodando",inactive:"parado",failed:"com falha",activating:"iniciando",deactivating:"parando"};
-function cartao(r,v,p){return `<div class="card"><div class="rot">${r}</div><div class="val">${v}</div>${p!=null?`<div class="barra"><i style="width:${p}%"></i></div>`:""}</div>`}
-let u;
-async function atualiza(){
-  const r=await fetch("/api/estado");if(!r.ok)return;const d=await r.json();const s=d.sistema;
-  document.getElementById("sis").innerHTML=
-    cartao("CPU",s.cpu+"%",s.cpu)+cartao("Memória",s.mem_usada_gb+" / "+s.mem_total_gb+" GB",s.mem_pct)+
-    cartao("Disco",s.disco_usado_gb+" / "+s.disco_total_gb+" GB",s.disco_pct)+
-    cartao("Temperatura",s.temperatura!=null?s.temperatura+" °C":"-")+
-    cartao("Bateria",s.bateria!=null?s.bateria+"%"+(s.na_tomada?" ⚡":""):"-",s.bateria)+
-    cartao("Ligado há",s.ligado_ha_h+" h");
-  document.getElementById("ollama").textContent=d.ollama.ativo?("IA local: "+(d.ollama.modelos.join(", ")||"sem modelos")):"IA local: Ollama parado";
-  document.getElementById("ag").innerHTML=d.agentes.map(a=>`<tr><td><b>${a.nome}</b></td>
-   <td><span class="pill ${a.estado}">${nomes[a.estado]||a.estado}</span></td>
-   <td>${a.memoria_mb!=null?a.memoria_mb+" MB":"-"}</td><td class="sub">${(u=d.uso.hoje[a.nome])?`${u.chamadas} chamadas · ${u.local} local · ${u.cache} cache · ${u.nuvem} nuvem`:"-"}</td><td>${u?"US$ "+u.custo.toFixed(4):"-"}</td>
-   <td style="white-space:nowrap">${a.estado==="active"?`<button onclick="acao('${a.nome}','reiniciar')">Reiniciar</button><button onclick="acao('${a.nome}','parar')">Parar</button>`:`<button onclick="acao('${a.nome}','iniciar')">Iniciar</button>`}
-   <button onclick="verLogs('${a.nome}')">Logs</button></td></tr>`).join("")||`<tr><td colspan=6 class="sub">Nenhum agente ainda.</td></tr>`;
-  const t=d.uso.total_hoje||{},m=d.uso.mes||{},semCusto=t.chamadas?Math.round(100*(t.local+t.cache)/t.chamadas):0;
-  const pe=(x)=>x&&(x.custo+x.economia)>0?Math.round(100*x.economia/(x.custo+x.economia)):0;
-  document.getElementById("tok").innerHTML=cartao("Gasto hoje","US$ "+(t.custo||0).toFixed(4))+cartao("Economizado hoje","US$ "+(t.economia||0).toFixed(4))+
-    cartao("Economia hoje",pe(t)+"%",pe(t))+cartao("Chamadas sem custo",semCusto+"%",semCusto)+
-    cartao("Gasto 30 dias","US$ "+(m.custo||0).toFixed(2))+cartao("Economia 30 dias","US$ "+(m.economia||0).toFixed(2));
-  document.getElementById("gw").textContent=d.gateway.ativo?("· gateway ativo"+(d.gateway.chave_nuvem?" · nuvem configurada":" · só IA local")):"· gateway parado";
-}
-async function acao(n,a){const r=await fetch(`/api/agentes/${n}/${a}`,{method:"POST"});if(!r.ok)alert((await r.json()).detail);setTimeout(atualiza,800)}
-let logAtual=null;
-async function verLogs(n){logAtual=n;document.getElementById("logbox").style.display="block";document.getElementById("logtit").textContent="Logs: "+n;carregaLogs()}
-async function carregaLogs(){if(!logAtual)return;const r=await fetch(`/api/agentes/${logAtual}/logs`);const d=await r.json();const el=document.getElementById("log");el.textContent=d.logs||"(sem mensagens)";el.scrollTop=el.scrollHeight}
-atualiza();setInterval(atualiza,5000);setInterval(carregaLogs,5000);
-</script></body></html>"""
+@app.get("/api/modelos")
+async def modelos(_: str = Depends(sessao)):
+    try:
+        r = await cliente().get(f"{GATEWAY_URL}/v1/models", headers={"x-api-key": _token_painel()}, timeout=15)
+        return r.json()
+    except httpx.HTTPError:
+        raise HTTPException(503, "O gateway de IA não está respondendo")
+
+
+@app.post("/api/chat")
+async def chat(req: Request, _: str = Depends(sessao)):
+    """Repassa a conversa ao gateway em streaming (SSE no formato da API Anthropic)."""
+    d = await req.json()
+    corpo = {"model": str(d.get("model") or "auto"), "max_tokens": int(d.get("max_tokens") or 1500),
+             "messages": d.get("messages") or [], "stream": True}
+    if d.get("system"):
+        corpo["system"] = str(d["system"])
+    c = cliente()
+    try:
+        r = await c.send(c.build_request("POST", f"{GATEWAY_URL}/v1/messages", json=corpo,
+                                         headers={"x-api-key": _token_painel(), "anthropic-version": "2023-06-01"}),
+                         stream=True)
+    except httpx.HTTPError:
+        raise HTTPException(503, "O gateway de IA não está respondendo")
+    if r.status_code != 200:
+        texto = await r.aread()
+        await r.aclose()
+        try:
+            msg = json.loads(texto)["error"]["message"]
+        except (ValueError, KeyError, TypeError):
+            msg = f"Erro {r.status_code} no gateway"
+        raise HTTPException(r.status_code, msg)
+    return StreamingResponse(r.aiter_raw(), media_type="text/event-stream",
+                             headers={"x-agentos-origem": r.headers.get("x-agentos-origem", ""),
+                                      "x-agentos-aviso": r.headers.get("x-agentos-aviso", ""),
+                                      "cache-control": "no-store"},
+                             background=BackgroundTask(r.aclose))
+
+
+@app.exception_handler(HTTPException)
+async def _erro(_req: Request, exc: HTTPException):
+    return JSONResponse({"erro": str(exc.detail)}, status_code=exc.status_code)
+
+
+# ------------------------------------------------------------- interface ---
+@app.get("/{caminho:path}")
+def interface(caminho: str):
+    """Arquivos da interface; rotas desconhecidas devolvem o index.html (aplicação de página única)."""
+    if caminho.startswith("api/"):
+        raise HTTPException(404, "Não encontrado")
+    base = UI_DIR.resolve()
+    alvo = (base / caminho).resolve()
+    if caminho and alvo.is_file() and base in alvo.parents:
+        cache = "public, max-age=31536000, immutable" if "/assets/" in f"/{caminho}" else "no-cache"
+        return FileResponse(alvo, headers={"cache-control": cache})
+    indice = base / "index.html"
+    if not indice.exists():
+        return Response("Interface não encontrada. Rode o build em ui/ (npm run build).", status_code=503)
+    return FileResponse(indice, headers={"cache-control": "no-cache"})

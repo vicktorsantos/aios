@@ -1,4 +1,4 @@
-name: Construir ISO do AgentOS
+name: Construir ISO do SOIA
 
 on:
   workflow_dispatch:
@@ -59,10 +59,10 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.ref_type == 'tag' && github.ref_name || format('build-{0}', github.run_number) }}
-          name: AgentOS ${{ inputs.versao || github.ref_name }} (build ${{ github.run_number }})
+          name: SOIA ${{ inputs.versao || github.ref_name }} (build ${{ github.run_number }})
           body: |
             Grave o arquivo .iso num pendrive com o Rufus ou o balenaEtcher e dê boot pelo pendrive.
             Se a ISO veio em partes (.parte00, .parte01), junte no Windows (Prompt de Comando):
-            `copy /b agentos-*.iso.parte00 + agentos-*.iso.parte01 agentos.iso`
+            `copy /b soia-*.iso.parte00 + soia-*.iso.parte01 soia.iso`
             Confira com o arquivo .sha256.
           files: saida/*

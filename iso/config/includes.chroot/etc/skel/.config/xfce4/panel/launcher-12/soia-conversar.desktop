@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Conversar com IA
+Comment=Converse com qualquer IA (local ou na nuvem) pelo SOIA
+Exec=sh -c 'command -v xdg-open >/dev/null && exec xdg-open http://127.0.0.1:8080/#/conversar || exec firefox-esr http://127.0.0.1:8080/#/conversar'
+Icon=soia
+Categories=Utility;Network;
+Keywords=ia;chat;claude;gpt;gemini;assistente;
+Terminal=false

@@ -1,0 +1,116 @@
+// Cliente da API do painel. Toda ação envia o cabeçalho x-soia (proteção contra CSRF).
+
+export type Uso = {
+  chamadas: number; local: number; cache: number; nuvem: number;
+  tok_entrada: number; tok_saida: number; custo: number; economia: number;
+};
+export type Agente = {
+  nome: string; estado: string; no_boot: boolean; memoria_mb: number | null; desde: string; reinicios: number;
+};
+export type Provedor = { nome: string; configurado: boolean };
+export type Estado = {
+  sistema: {
+    cpu: number; mem_usada_gb: number; mem_total_gb: number; mem_pct: number; swap_pct: number;
+    disco_usado_gb: number; disco_total_gb: number; disco_pct: number; temperatura: number | null;
+    bateria: number | null; na_tomada: boolean | null; ligado_ha_h: number;
+  };
+  ia_local: { ativa: boolean; modelos: string[] };
+  gateway: { ativo: boolean; ia_local?: boolean; chave_nuvem?: boolean; provedores?: Record<string, Provedor> };
+  uso: { hoje: Record<string, Uso>; total_hoje: Uso; mes: Uso };
+  agentes: Agente[];
+};
+export type Dia = Uso & { dia: string };
+export type Modelo = { id: string; provedor: string; nome: string };
+
+export class ErroApi extends Error {
+  status: number;
+  constructor(status: number, msg: string) {
+    super(msg);
+    this.status = status;
+  }
+}
+
+export async function api<T>(caminho: string, opcoes: RequestInit = {}): Promise<T> {
+  let r: Response;
+  try {
+    r = await fetch(caminho, {
+      ...opcoes,
+      credentials: "same-origin",
+      headers: { "content-type": "application/json", "x-soia": "1", ...(opcoes.headers || {}) },
+    });
+  } catch {
+    throw new ErroApi(0, "Sem conexão com o SOIA. Verifique se o notebook está ligado e na mesma rede.");
+  }
+  if (r.status === 401 && caminho !== "/api/login") window.dispatchEvent(new Event("soia:sessao-expirada"));
+  const dados = await r.json().catch(() => ({}));
+  if (!r.ok) throw new ErroApi(r.status, dados.erro || `Erro ${r.status}`);
+  return dados as T;
+}
+
+// ----- chat em streaming (eventos SSE no formato da API Anthropic, repassados pelo gateway) -----
+export type MensagemChat = { role: "user" | "assistant"; content: string };
+export type MetaResposta = { origem: string; aviso: string; modelo: string; entrada: number; saida: number; ms: number };
+
+export async function conversar(
+  corpo: { model: string; messages: MensagemChat[]; system?: string },
+  aoTexto: (pedaco: string) => void,
+  sinal: AbortSignal,
+): Promise<MetaResposta> {
+  const t0 = performance.now();
+  let r: Response;
+  try {
+    r = await fetch("/api/chat", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "content-type": "application/json", "x-soia": "1" },
+      body: JSON.stringify(corpo),
+      signal: sinal,
+    });
+  } catch (e) {
+    if ((e as Error).name === "AbortError") throw e;
+    throw new ErroApi(0, "Sem conexão com o SOIA.");
+  }
+  if (r.status === 401) window.dispatchEvent(new Event("soia:sessao-expirada"));
+  if (!r.ok || !r.body) {
+    const d = await r.json().catch(() => ({}));
+    throw new ErroApi(r.status, d.erro || `Erro ${r.status}`);
+  }
+  const meta: MetaResposta = {
+    origem: r.headers.get("x-agentos-origem") || "", aviso: r.headers.get("x-agentos-aviso") || "",
+    modelo: "", entrada: 0, saida: 0, ms: 0,
+  };
+  const leitor = r.body.getReader();
+  const dec = new TextDecoder();
+  let buffer = "";
+  for (;;) {
+    const { value, done } = await leitor.read();
+    if (done) break;
+    buffer += dec.decode(value, { stream: true });
+    let fim: number;
+    while ((fim = buffer.indexOf("\n\n")) >= 0) {
+      const bloco = buffer.slice(0, fim);
+      buffer = buffer.slice(fim + 2);
+      const linha = bloco.split("\n").find((l) => l.startsWith("data: "));
+      if (!linha) continue;
+      let ev: any;
+      try {
+        ev = JSON.parse(linha.slice(6));
+      } catch {
+        continue;
+      }
+      if (ev.type === "message_start") {
+        meta.modelo = ev.message?.model || "";
+        const u = ev.message?.usage || {};
+        meta.entrada = (u.input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0);
+      } else if (ev.type === "content_block_delta" && ev.delta?.type === "text_delta") {
+        aoTexto(ev.delta.text);
+      } else if (ev.type === "message_delta") {
+        meta.saida = ev.usage?.output_tokens ?? meta.saida;
+      } else if (ev.type === "error") {
+        throw new ErroApi(500, ev.error?.message || "Erro durante a resposta");
+      }
+    }
+  }
+  meta.ms = Math.round(performance.now() - t0);
+  return meta;
+}

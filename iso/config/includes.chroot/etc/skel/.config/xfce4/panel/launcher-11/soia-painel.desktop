@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Painel SOIA
+Comment=Agentes, IAs, consumo de tokens e estado do sistema
+Exec=sh -c 'command -v xdg-open >/dev/null && exec xdg-open http://127.0.0.1:8080/ || exec firefox-esr http://127.0.0.1:8080/'
+Icon=soia
+Categories=System;Monitor;
+Terminal=false

@@ -1,5 +1,5 @@
 #!/bin/sh
-# AgentOS - instala/atualiza o Ollama (motor de IA local), só a versão para CPU.
+# SOIA - instala/atualiza o Ollama (motor de IA local), só a versão para CPU.
 # Uso: instalar-ollama.sh          (instala se não existir)
 #      FORCAR=1 instalar-ollama.sh (atualiza)
 set -e

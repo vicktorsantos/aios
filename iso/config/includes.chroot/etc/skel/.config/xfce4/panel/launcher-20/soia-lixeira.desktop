@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=Lixeira
+Exec=thunar trash:///
+Icon=user-trash-full
+Terminal=false

@@ -1,7 +1,10 @@
-"""AgentOS Gateway de IA - economia de tokens.
+"""SOIA Gateway de IA - todas as IAs num só endereço, com economia de tokens.
 
 Todos os agentes falam com a IA por aqui (formato da API Anthropic /v1/messages),
-nunca direto com a nuvem. O gateway:
+nunca direto com a nuvem. Provedores: IA local (Ollama), Anthropic, OpenAI, Google Gemini,
+xAI, DeepSeek, Mistral, Groq e OpenRouter. Escolha pelo nome do modelo
+("gpt-...", "gemini-...") ou explicitamente ("openrouter:meta-llama/...", "groq:llama-3.3-70b").
+O gateway:
 
   1. Cache de respostas   pergunta idêntica = resposta do cache, custo zero
   2. Roteamento automático modelo "auto": tarefas simples vão para a IA local (grátis),
@@ -19,6 +22,7 @@ Compatível com o SDK oficial: anthropic.Anthropic(base_url="http://127.0.0.1:80
 """
 from __future__ import annotations
 
+import asyncio
 import copy
 import hashlib
 import hmac
@@ -45,7 +49,7 @@ EPH = {"type": "ephemeral"}
 
 PADRAO: dict = {
     "geral": {
-        "modelo_local": "agentos-local",
+        "modelo_local": "soia-local",
         "modelo_nuvem_padrao": "claude-haiku-5-5",
         "ollama_url": "http://127.0.0.1:11434",
         "local_num_ctx": 4096,
@@ -76,9 +80,25 @@ PADRAO: dict = {
         "claude-opus-5-5": [4.00, 20.00, 0.20, 5.00],
     },
     "agentes": {},
+    # Provedores compatíveis com a API da OpenAI. A chave de cada um vem da variável
+    # indicada em "chave" (arquivo /etc/agentos/gateway.env, comando: soia chaves).
+    "provedores": {
+        "openai": {"nome": "OpenAI", "url": "https://api.openai.com/v1", "chave": "OPENAI_API_KEY",
+                   "prefixos": ["gpt-", "o1", "o3", "o4", "chatgpt-", "codex-"], "campo_max": "max_completion_tokens"},
+        "google": {"nome": "Google Gemini", "url": "https://generativelanguage.googleapis.com/v1beta/openai",
+                   "chave": "GEMINI_API_KEY", "prefixos": ["gemini-", "gemma-"]},
+        "xai": {"nome": "xAI Grok", "url": "https://api.x.ai/v1", "chave": "XAI_API_KEY", "prefixos": ["grok-"]},
+        "deepseek": {"nome": "DeepSeek", "url": "https://api.deepseek.com/v1", "chave": "DEEPSEEK_API_KEY",
+                     "prefixos": ["deepseek-"]},
+        "mistral": {"nome": "Mistral", "url": "https://api.mistral.ai/v1", "chave": "MISTRAL_API_KEY",
+                    "prefixos": ["mistral-", "codestral", "magistral", "devstral", "pixtral", "ministral"]},
+        "groq": {"nome": "Groq", "url": "https://api.groq.com/openai/v1", "chave": "GROQ_API_KEY", "prefixos": []},
+        "openrouter": {"nome": "OpenRouter", "url": "https://openrouter.ai/api/v1", "chave": "OPENROUTER_API_KEY",
+                       "prefixos": []},
+    },
 }
 
-app = FastAPI(title="AgentOS Gateway", docs_url=None, redoc_url=None, openapi_url=None)
+app = FastAPI(title="SOIA Gateway", docs_url=None, redoc_url=None, openapi_url=None)
 _cliente: httpx.AsyncClient | None = None
 _conf_cache: tuple[float, dict] = (-1.0, PADRAO)
 
@@ -120,6 +140,28 @@ def conf_agente(nome: str) -> dict:
     cfg = {**c["geral"], **c["economia"], **c["orcamento"]}
     cfg.update(c.get("agentes", {}).get(nome, {}))
     return cfg
+
+
+def chave_de(provedor: str) -> str:
+    if provedor == "anthropic":
+        return ANTHROPIC_KEY
+    p = conf()["provedores"].get(provedor) or {}
+    return os.environ.get(p.get("chave", ""), "").strip() if p.get("chave") else ""
+
+
+def provedor_do_modelo(modelo: str) -> tuple[str, str]:
+    """Devolve (provedor, modelo_real). Aceita "provedor:modelo" ou reconhece pelo prefixo."""
+    provs = conf()["provedores"]
+    if ":" in modelo:
+        p, m = modelo.split(":", 1)
+        if p == "anthropic" or p in provs:
+            return p, m
+    if modelo.startswith("claude"):
+        return "anthropic", modelo
+    for nome, p in provs.items():
+        if any(modelo.startswith(x) for x in p.get("prefixos", [])):
+            return nome, modelo
+    return "anthropic", modelo
 
 
 def erro(status: int, tipo: str, msg: str) -> HTTPException:
@@ -268,7 +310,7 @@ def segredo() -> bytes:
     try:
         return SEGREDO_ARQ.read_bytes().strip()
     except OSError:
-        raise erro(503, "api_error", "Gateway sem segredo. Rode: sudo agentos setup")
+        raise erro(503, "api_error", "Gateway sem segredo. Rode: sudo soia setup")
 
 
 def token_para(nome: str) -> str:
@@ -434,7 +476,7 @@ async def chamar_local(corpo: dict, modelo: str, cfg: dict) -> dict:
     except httpx.HTTPError:
         raise erro(503, "overloaded_error", "IA local (Ollama) não está respondendo")
     if r.status_code == 404:
-        raise erro(503, "api_error", f"Modelo local '{modelo}' não encontrado. Rode: sudo agentos setup")
+        raise erro(503, "api_error", f"Modelo local '{modelo}' não encontrado. Rode: sudo soia setup")
     if r.status_code != 200:
         raise erro(502, "api_error", f"Ollama respondeu {r.status_code}: {r.text[:200]}")
     d = r.json()
@@ -483,6 +525,155 @@ def custo_equivalente_nuvem(u: dict, cfg: dict) -> float:
                                               "output_tokens": u.get("output_tokens", 0)})
 
 
+# ------------------------------------------------- provedores estilo OpenAI ---
+def _bloco_openai(b: dict):
+    if b.get("type") == "text":
+        return {"type": "text", "text": b.get("text", "")}
+    if b.get("type") == "image":
+        src = b.get("source", {})
+        url = src.get("url") if src.get("type") == "url" else f"data:{src.get('media_type')};base64,{src.get('data')}"
+        return {"type": "image_url", "image_url": {"url": url}}
+    return None
+
+
+def para_openai(corpo: dict, modelo: str, campo_max: str) -> dict:
+    """Converte uma requisição no formato Anthropic para o formato Chat Completions."""
+    msgs: list[dict] = []
+    sistema = texto_de(corpo.get("system"))
+    if sistema:
+        msgs.append({"role": "system", "content": sistema})
+    for m in corpo.get("messages", []):
+        c = m.get("content")
+        if isinstance(c, str):
+            msgs.append({"role": m["role"], "content": c})
+            continue
+        if m["role"] == "assistant":
+            texto = "".join(b.get("text", "") for b in c if b.get("type") == "text")
+            chamadas = [{"id": b["id"], "type": "function", "function": {
+                "name": b["name"], "arguments": json.dumps(b.get("input", {}), ensure_ascii=False)}}
+                for b in c if b.get("type") == "tool_use"]
+            d: dict = {"role": "assistant", "content": texto or None}
+            if chamadas:
+                d["tool_calls"] = chamadas
+            msgs.append(d)
+            continue
+        partes = []
+        for b in c:
+            if b.get("type") == "tool_result":
+                msgs.append({"role": "tool", "tool_call_id": b.get("tool_use_id"), "content": texto_de(b.get("content"))})
+            else:
+                x = _bloco_openai(b)
+                if x:
+                    partes.append(x)
+        if partes:
+            so_txt = all(p["type"] == "text" for p in partes)
+            msgs.append({"role": "user", "content": "\n".join(p["text"] for p in partes) if so_txt else partes})
+    out: dict = {"model": modelo, "messages": msgs, campo_max: corpo["max_tokens"]}
+    for k_a, k_o in (("temperature", "temperature"), ("top_p", "top_p"), ("stop_sequences", "stop")):
+        if corpo.get(k_a) is not None:
+            out[k_o] = corpo[k_a]
+    if corpo.get("tools"):
+        out["tools"] = [{"type": "function", "function": {"name": t["name"], "description": t.get("description", ""),
+                                                          "parameters": t.get("input_schema", {"type": "object"})}}
+                        for t in corpo["tools"] if t.get("name")]
+        tc = corpo.get("tool_choice") or {}
+        mapa = {"auto": "auto", "any": "required", "none": "none"}
+        if tc.get("type") == "tool":
+            out["tool_choice"] = {"type": "function", "function": {"name": tc.get("name")}}
+        elif tc.get("type") in mapa:
+            out["tool_choice"] = mapa[tc["type"]]
+    return out
+
+
+def de_openai(d: dict, modelo: str) -> dict:
+    """Converte a resposta Chat Completions para o formato de mensagem Anthropic."""
+    escolha = (d.get("choices") or [{}])[0]
+    m = escolha.get("message") or {}
+    conteudo = []
+    if m.get("content"):
+        conteudo.append({"type": "text", "text": m["content"]})
+    for tc in m.get("tool_calls") or []:
+        try:
+            entrada = json.loads(tc.get("function", {}).get("arguments") or "{}")
+        except ValueError:
+            entrada = {"_bruto": tc.get("function", {}).get("arguments")}
+        conteudo.append({"type": "tool_use", "id": tc.get("id") or "call_" + uuid.uuid4().hex[:12],
+                         "name": tc.get("function", {}).get("name", ""), "input": entrada})
+    if not conteudo:
+        conteudo.append({"type": "text", "text": ""})
+    fim = {"stop": "end_turn", "length": "max_tokens", "tool_calls": "tool_use", "function_call": "tool_use"}
+    u = d.get("usage") or {}
+    em_cache = (u.get("prompt_tokens_details") or {}).get("cached_tokens") or 0
+    return {
+        "id": d.get("id") or "msg_" + uuid.uuid4().hex[:20], "type": "message", "role": "assistant", "model": modelo,
+        "content": conteudo, "stop_reason": fim.get(escolha.get("finish_reason"), "end_turn"), "stop_sequence": None,
+        "usage": {"input_tokens": max(0, (u.get("prompt_tokens") or 0) - em_cache),
+                  "output_tokens": u.get("completion_tokens") or 0,
+                  "cache_read_input_tokens": em_cache, "cache_creation_input_tokens": 0},
+    }
+
+
+async def chamar_openai(corpo: dict, provedor: str, modelo: str) -> dict:
+    p = conf()["provedores"][provedor]
+    envio = para_openai(corpo, modelo, p.get("campo_max", "max_tokens"))
+    cab = {"authorization": f"Bearer {chave_de(provedor)}", "content-type": "application/json"}
+    if provedor == "openrouter":
+        cab.update({"HTTP-Referer": "https://github.com/vicktorsantos/aios", "X-Title": "SOIA"})
+    try:
+        r = await cliente().post(f"{p['url'].rstrip('/')}/chat/completions", headers=cab, json=envio)
+    except httpx.HTTPError as e:
+        raise erro(503, "overloaded_error", f"Sem conexão com {p.get('nome', provedor)} ({type(e).__name__})")
+    if r.status_code != 200:
+        try:
+            det = r.json().get("error", {})
+            det = det if isinstance(det, dict) else {"message": str(det)}
+        except ValueError:
+            det = {}
+        tipo = {401: "authentication_error", 403: "permission_error", 404: "not_found_error",
+                429: "rate_limit_error"}.get(r.status_code, "api_error")
+        raise erro(r.status_code, tipo, f"{p.get('nome', provedor)}: {det.get('message') or r.text[:300]}")
+    return de_openai(r.json(), modelo)
+
+
+_modelos_cache: dict = {"ts": 0.0, "dados": []}
+
+
+@app.get("/v1/models")
+async def listar_modelos(req: Request):
+    """Modelos disponíveis: IA local + cada provedor com chave configurada (cache de 10 min)."""
+    autenticar(req)
+    if time.time() - _modelos_cache["ts"] < 600 and _modelos_cache["dados"]:
+        return {"data": _modelos_cache["dados"]}
+    cfg = conf()
+    dados: list[dict] = [{"id": "auto", "provedor": "soia", "nome": "Automático (o SOIA escolhe)"},
+                         {"id": "local", "provedor": "local", "nome": f"IA local ({cfg['geral']['modelo_local']})"}]
+    c = cliente()
+
+    async def buscar(nome: str, url: str, cab: dict, prefixo: str = ""):
+        try:
+            r = await c.get(url, headers=cab, timeout=6)
+            if r.status_code == 200:
+                for m in (r.json().get("data") or r.json().get("models") or [])[:300]:
+                    mid = m.get("id") or m.get("name")
+                    if mid:
+                        dados.append({"id": f"{prefixo}{mid}", "provedor": nome, "nome": m.get("display_name") or mid})
+        except (httpx.HTTPError, ValueError):
+            pass
+
+    tarefas = []
+    if ANTHROPIC_KEY:
+        tarefas.append(buscar("anthropic", f"{ANTHROPIC_URL}/v1/models?limit=100",
+                              {"x-api-key": ANTHROPIC_KEY, "anthropic-version": VERSAO_API}))
+    for nome, p in cfg["provedores"].items():
+        if chave_de(nome):
+            prefixo = "" if p.get("prefixos") else f"{nome}:"
+            tarefas.append(buscar(nome, f"{p['url'].rstrip('/')}/models",
+                                  {"authorization": f"Bearer {chave_de(nome)}"}, prefixo))
+    await asyncio.gather(*tarefas)
+    _modelos_cache.update(ts=time.time(), dados=dados)
+    return {"data": dados}
+
+
 # ---------------------------------------------------------------- SSE ---
 def _sse(tipo: str, dados: dict) -> str:
     return f"event: {tipo}\ndata: {json.dumps(dados, ensure_ascii=False)}\n\n"
@@ -527,7 +718,11 @@ async def saude():
         ok_local = r.status_code == 200
     except httpx.HTTPError:
         pass
-    return {"ok": True, "ia_local": ok_local, "chave_nuvem": bool(ANTHROPIC_KEY), "gasto_hoje_usd": round(gasto_hoje(), 4)}
+    provs = {"anthropic": {"nome": "Anthropic Claude", "configurado": bool(ANTHROPIC_KEY)}}
+    for n, p in conf()["provedores"].items():
+        provs[n] = {"nome": p.get("nome", n), "configurado": bool(chave_de(n))}
+    return {"ok": True, "ia_local": ok_local, "chave_nuvem": any(p["configurado"] for p in provs.values()),
+            "provedores": provs, "gasto_hoje_usd": round(gasto_hoje(), 6)}
 
 
 @app.post("/v1/messages")
@@ -554,18 +749,20 @@ async def mensagens(req: Request):
     # 2. roteamento
     destino, modelo = escolher(corpo, cfg)
     aviso = ""
-    if destino == "nuvem" and not ANTHROPIC_KEY:
-        if compativel_local(corpo):
-            destino, modelo, aviso = "local", cfg["modelo_local"], "sem-chave-nuvem"
+    provedor = provedor_do_modelo(modelo)[0] if destino == "nuvem" else "local"
+    if destino == "nuvem" and not chave_de(provedor):
+        if compativel_local(corpo) and str(corpo.get("model") or "auto") == "auto":
+            destino, modelo, provedor, aviso = "local", cfg["modelo_local"], "local", "sem-chave-nuvem"
         else:
-            raise erro(503, "api_error", "ANTHROPIC_API_KEY não configurada. Rode: agentos chaves")
+            nome = "Anthropic" if provedor == "anthropic" else conf()["provedores"][provedor]["nome"]
+            raise erro(503, "api_error", f"Chave da {nome} não configurada. Rode: soia chaves")
 
     # 3. orçamento
     if destino == "nuvem":
         estourou = gasto_hoje(agente) >= float(cfg["diario_usd"]) or gasto_hoje() >= float(cfg["total_diario_usd"])
         if estourou:
             if cfg["ao_estourar"] == "local" and compativel_local(corpo):
-                destino, modelo, aviso = "local", cfg["modelo_local"], "orcamento-estourado"
+                destino, modelo, provedor, aviso = "local", cfg["modelo_local"], "local", "orcamento-estourado"
             else:
                 raise erro(429, "rate_limit_error",
                            f"Orçamento diário do agente '{agente}' atingido (US$ {cfg['diario_usd']}).")
@@ -582,15 +779,18 @@ async def mensagens(req: Request):
             return responder(msg, stream, "cache")
 
     # 5. chamada
-    if destino == "nuvem" and stream:
-        return await stream_nuvem(req, corpo, modelo, cfg, agente, t0, tokens_comprimidos)
+    if destino == "nuvem" and stream and provedor == "anthropic":
+        return await stream_nuvem(req, corpo, provedor_do_modelo(modelo)[1], cfg, agente, t0, tokens_comprimidos)
     if destino == "local":
         msg = await chamar_local(corpo, modelo, cfg)
         u = msg["usage"]
         c, econ = 0.0, custo_equivalente_nuvem(u, cfg)
         custo_ref = econ
     else:
-        msg = await chamar_nuvem(req, corpo, modelo, cfg)
+        if provedor == "anthropic":
+            msg = await chamar_nuvem(req, corpo, provedor_do_modelo(modelo)[1], cfg)
+        else:
+            msg = await chamar_openai(corpo, provedor, provedor_do_modelo(modelo)[1])
         u = msg.get("usage", {})
         c = custo(modelo, u)
         p = preco(modelo) or [0, 0, 0, 0]

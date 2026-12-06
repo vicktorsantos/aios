@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#FBF8F4" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0E1726" media="(prefers-color-scheme: dark)" />
+    <link rel="icon" type="image/png" href="/favicon.png" />
+    <link rel="apple-touch-icon" href="/icone-192.png" />
+    <title>SOIA</title>
+    <script>
+      // aplica o tema antes de desenhar a página (evita piscar claro -> escuro)
+      try {
+        var t = localStorage.getItem("soia-tema");
+        if (t === "escuro" || (!t && matchMedia("(prefers-color-scheme: dark)").matches))
+          document.documentElement.classList.add("dark");
+      } catch (e) {}
+    </script>
+    <script type="module" crossorigin src="/assets/index-BQ6WPzEG.js"></script>
+    <link rel="stylesheet" crossorigin href="/assets/index-CZ96v_Wb.css">
+  </head>
+  <body>
+    <div id="raiz"></div>
+  </body>
+</html>

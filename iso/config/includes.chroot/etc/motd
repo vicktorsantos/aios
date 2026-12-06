@@ -1,8 +1,8 @@
 
-  AgentOS - sistema dedicado a agentes de IA
+  SOIA - sistema dedicado a agentes de IA
   -------------------------------------------
-  agentos ajuda      todos os comandos
-  agentos lista      agentes e estado de cada um
-  agentos uso        tokens, custo e economia de hoje
-  agentos sistema    CPU, memória, disco, bateria, temperatura
+  soia ajuda      todos os comandos
+  soia lista      agentes e estado de cada um
+  soia uso        tokens, custo e economia de hoje
+  soia sistema    CPU, memória, disco, bateria, temperatura
 

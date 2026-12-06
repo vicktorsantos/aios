@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# AgentOS - controle mínimo de agentes usado pelo painel web (via sudo).
+# SOIA - controle mínimo de agentes usado pelo painel web (via sudo).
 # Só aceita: iniciar|parar|reiniciar <nome>, com nome validado.
 set -euo pipefail
 acao="${1:-}"; nome="${2:-}"
