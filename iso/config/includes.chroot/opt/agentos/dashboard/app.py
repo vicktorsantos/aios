@@ -49,6 +49,14 @@ SESSAO_HORAS = 12
 COOKIE = "soia_sessao"
 NOME_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,31}$")
 ACOES = {"iniciar", "parar", "reiniciar"}
+MODELOS_RECOMENDADOS = [
+    {"id": "qwen2.5-coder:7b", "nome": "Qwen2.5-Coder 7B", "categoria": "programacao", "licenca": "Apache-2.0", "vram_gb": 8, "ram_gb": 12, "runtime": "ollama", "comando": "ollama pull qwen2.5-coder:7b"},
+    {"id": "qwen2.5-coder:14b", "nome": "Qwen2.5-Coder 14B", "categoria": "programacao", "licenca": "Apache-2.0", "vram_gb": 12, "ram_gb": 20, "runtime": "ollama", "comando": "ollama pull qwen2.5-coder:14b"},
+    {"id": "whisper-large-v3", "nome": "Whisper large-v3", "categoria": "dublagem", "licenca": "MIT", "vram_gb": 4, "ram_gb": 8, "runtime": "whisper", "comando": "pip install faster-whisper"},
+    {"id": "cosyvoice3-0.5b", "nome": "CosyVoice 3 0.5B", "categoria": "dublagem", "licenca": "Apache-2.0", "vram_gb": 6, "ram_gb": 12, "runtime": "cosyvoice", "comando": "pip install cosyvoice"},
+    {"id": "flux.1-schnell", "nome": "FLUX.1 Schnell", "categoria": "imagem", "licenca": "Apache-2.0", "vram_gb": 8, "ram_gb": 16, "runtime": "comfyui", "comando": "ComfyUI + FLUX.1-schnell"},
+    {"id": "wan2.1-1.3b", "nome": "Wan2.1 1.3B", "categoria": "video", "licenca": "Apache-2.0", "vram_gb": 8, "ram_gb": 16, "runtime": "comfyui", "comando": "ComfyUI + Wan2.1 1.3B"},
+]
 
 app = FastAPI(title="SOIA", docs_url=None, redoc_url=None, openapi_url=None)
 _sessoes: dict[str, float] = {}
@@ -746,6 +754,12 @@ def _token_painel() -> str:
     except OSError:
         raise HTTPException(503, "O SOIA ainda não foi configurado. Rode: sudo soia setup")
     return "ag-painel-" + hmac.new(s, b"painel", hashlib.sha256).hexdigest()[:32]
+
+
+@app.get("/api/modelos/recomendados")
+def modelos_recomendados(_: str = Depends(sessao)):
+    ram = round(psutil.virtual_memory().total / (1024 ** 3))
+    return {"ram_gb": ram, "modelos": [{**m, "recomendado": ram >= m["ram_gb"]} for m in MODELOS_RECOMENDADOS]}
 
 
 @app.get("/api/modelos")

@@ -161,6 +161,8 @@ export function criarDraftPublisher(dados: { plataforma: string; titulo: string;
 export function listarModelosLocais() { return api<{ modelos: string[]; ativo: boolean }>("/api/modelos/local"); }
 export function baixarModeloLocal(modelo: string) { return api<{ resultado: string; saida: string }>("/api/modelos/local/baixar", { method: "POST", body: JSON.stringify({ modelo }) }); }
 export function removerModeloLocal(modelo: string) { return api<{ ok: boolean }>(`/api/modelos/local/${modelo.split("/").map(encodeURIComponent).join("/")}`, { method: "DELETE" }); }
+export type ModeloRecomendado = { id: string; nome: string; categoria: string; licenca: string; vram_gb: number; ram_gb: number; runtime: string; comando: string; recomendado: boolean };
+export function listarModelosRecomendados() { return api<{ ram_gb: number; modelos: ModeloRecomendado[] }>("/api/modelos/recomendados"); }
 export function salvarDocumento(dados: { id?: string; titulo: string; texto: string }) { return api<{ id: string; titulo: string; atualizada: number }>("/api/documentos", { method: "POST", body: JSON.stringify(dados) }); }
 export type CoreAcao = { id: string; nome: string; descricao: string };
 export type CoreEvento = { ts: number; acao: string; resultado: string; detalhes: string };
