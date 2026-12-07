@@ -20,11 +20,12 @@ import { Publisher } from "./paginas/publisher";
 import { Desktop } from "./paginas/desktop";
 import { Apps } from "./paginas/apps";
 import { Configuracoes } from "./paginas/configuracoes";
+import { Core } from "./paginas/core";
 
 // overlay de desenvolvimento (agentation): só existe no `npm run dev`
 const FerramentasDev = import.meta.env.DEV ? React.lazy(() => import("./ferramentas-dev")) : () => null;
 
-const TITULOS: Record<string, string> = { desktop: "Área de trabalho", inicio: "Início", conversar: "Conversar", agentes: "Agentes", ias: "IAs", economia: "Economia", modulos: "Módulos", apps: "Aplicativos", configuracoes: "Configurações", office: "Office AI", devlab: "DevLab", testlab: "TestLab", studio: "Studio", publisher: "Publisher" };
+const TITULOS: Record<string, string> = { desktop: "Área de trabalho", inicio: "Início", conversar: "Conversar", agentes: "Agentes", ias: "IAs", economia: "Economia", modulos: "Módulos", apps: "Aplicativos", core: "SOIA Core", configuracoes: "Configurações", office: "Office AI", devlab: "DevLab", testlab: "TestLab", studio: "Studio", publisher: "Publisher" };
 
 export default function App() {
   const rota = useRota();
@@ -67,7 +68,7 @@ export default function App() {
   } else if (sessao === "fora") {
     conteudo = <Login aoEntrar={() => setSessao("dentro")} />;
   } else {
-    const Pagina = { desktop: Desktop, inicio: Inicio, conversar: Conversar, agentes: Agentes, ias: IAs, economia: Economia, modulos: Modulos, apps: Apps, configuracoes: Configuracoes, office: Office, devlab: DevLab, testlab: TestLab, studio: Studio, publisher: Publisher }[rota] || Inicio;
+    const Pagina = { desktop: Desktop, inicio: Inicio, conversar: Conversar, agentes: Agentes, ias: IAs, economia: Economia, modulos: Modulos, apps: Apps, core: Core, configuracoes: Configuracoes, office: Office, devlab: DevLab, testlab: TestLab, studio: Studio, publisher: Publisher }[rota] || Inicio;
     conteudo = rota === "desktop" ? <Desktop /> : (
       <Estrutura rota={rota in TITULOS ? rota : "inicio"} escuro={tema.escuro} aoTema={tema.alternar} aoSair={sair} gatewayAtivo={gateway}>
         <Pagina key={rota} />

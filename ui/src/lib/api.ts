@@ -162,3 +162,8 @@ export function listarModelosLocais() { return api<{ modelos: string[]; ativo: b
 export function baixarModeloLocal(modelo: string) { return api<{ resultado: string; saida: string }>("/api/modelos/local/baixar", { method: "POST", body: JSON.stringify({ modelo }) }); }
 export function removerModeloLocal(modelo: string) { return api<{ ok: boolean }>(`/api/modelos/local/${modelo.split("/").map(encodeURIComponent).join("/")}`, { method: "DELETE" }); }
 export function salvarDocumento(dados: { id?: string; titulo: string; texto: string }) { return api<{ id: string; titulo: string; atualizada: number }>("/api/documentos", { method: "POST", body: JSON.stringify(dados) }); }
+export type CoreAcao = { id: string; nome: string; descricao: string };
+export type CoreEvento = { ts: number; acao: string; resultado: string; detalhes: string };
+export function listarAcoesCore() { return api<{ acoes: CoreAcao[] }>("/api/core/acoes"); }
+export function executarAcaoCore(acao: string) { return api<{ acao: string; resultado: string; saida: string }>("/api/core/acoes", { method: "POST", body: JSON.stringify({ acao }) }); }
+export function listarAuditoriaCore() { return api<{ eventos: CoreEvento[] }>("/api/core/auditoria"); }

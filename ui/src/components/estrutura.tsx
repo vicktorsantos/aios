@@ -1,5 +1,5 @@
 import * as React from "react";
-import { AppWindow, Bot, Boxes, Cpu, LayoutDashboard, LogOut, MessageSquare, Moon, Monitor, PiggyBank, Settings, Sun } from "lucide-react";
+import { AppWindow, Bot, Boxes, Cpu, LayoutDashboard, LogOut, MessageSquare, Moon, Monitor, PiggyBank, Settings, ShieldCheck, Sun } from "lucide-react";
 import soiaTinta from "@/assets/soia-tinta.png";
 import soiaCreme from "@/assets/soia-creme.png";
 import { Caramelo } from "./caramelo";
@@ -15,6 +15,7 @@ export const PAGINAS = [
   { id: "economia", rotulo: "Economia", icone: PiggyBank },
   { id: "modulos", rotulo: "Módulos", icone: Boxes },
   { id: "apps", rotulo: "Aplicativos", icone: AppWindow },
+  { id: "core", rotulo: "SOIA Core", icone: ShieldCheck },
   { id: "configuracoes", rotulo: "Configurações", icone: Settings },
 ] as const;
 

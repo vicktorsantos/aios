@@ -1,0 +1,16 @@
+import * as React from "react";
+import { CheckCircle2, ClipboardList, LockKeyhole, Play, ShieldCheck, XCircle } from "lucide-react";
+import { toast } from "sonner";
+import { executarAcaoCore, type CoreAcao, type CoreEvento } from "@/lib/api";
+import { useConsulta } from "@/lib/hooks";
+import { Cabecalho, Pagina } from "@/components/estrutura";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+export function Core() {
+  const acoes = useConsulta<{ acoes: CoreAcao[] }>("/api/core/acoes", 30000);
+  const auditoria = useConsulta<{ eventos: CoreEvento[] }>("/api/core/auditoria", 10000);
+  const [rodando, setRodando] = React.useState<string | null>(null); const [saida, setSaida] = React.useState("");
+  async function executar(id: string) { setRodando(id); setSaida(""); try { const r = await executarAcaoCore(id); setSaida(r.saida || "Sem saída"); await auditoria.recarregar(); toast[r.resultado === "ok" ? "success" : "error"](r.resultado === "ok" ? "Ação concluída" : "A ação retornou erro"); } catch (e) { toast.error("Ação indisponível", { description: (e as Error).message }); } finally { setRodando(null); } }
+  return <Pagina larga><Cabecalho titulo="SOIA Core" descricao="Ações administrativas seguras, com allowlist e auditoria local." /><div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_360px]"><div className="space-y-4"><Card><CardHeader><CardTitle className="flex items-center gap-2"><LockKeyhole className="size-5 text-marca" />Ações permitidas <Badge tom="sucesso">allowlist</Badge></CardTitle></CardHeader><CardContent className="space-y-3">{acoes.dados?.acoes.map(a => <div key={a.id} className="flex items-center justify-between gap-4 rounded-lg border p-4"><div><p className="font-medium">{a.nome}</p><p className="text-sm text-texto-suave">{a.descricao}</p></div><Button onClick={() => executar(a.id)} disabled={!!rodando}><Play className="size-4" />{rodando === a.id ? "Executando…" : "Executar"}</Button></div>)}</CardContent></Card>{saida && <Card><CardHeader><CardTitle>Saída da ação</CardTitle></CardHeader><CardContent><pre className="max-h-80 overflow-auto rounded-lg bg-tinta p-4 font-mono text-xs text-[#e6edf5]">{saida}</pre></CardContent></Card>}</div><Card className="h-fit"><CardHeader><CardTitle className="flex items-center gap-2"><ClipboardList className="size-5 text-marca" />Auditoria recente</CardTitle></CardHeader><CardContent className="space-y-3">{auditoria.dados?.eventos.length ? auditoria.dados.eventos.map((e, i) => <div key={`${e.ts}-${i}`} className="border-b pb-3 text-sm last:border-0"><div className="flex items-center justify-between gap-2"><span className="font-medium">{e.acao}</span>{e.resultado === "ok" ? <CheckCircle2 className="size-4 text-sucesso" /> : <XCircle className="size-4 text-perigo" />}</div><p className="mt-1 text-xs text-texto-suave">{new Date(e.ts * 1000).toLocaleString("pt-BR")}</p></div>) : <p className="text-sm text-texto-suave">Nenhuma ação registrada ainda.</p>}</CardContent></Card></div><div className="mt-4 flex items-center gap-2 text-xs text-texto-suave"><ShieldCheck className="size-4 text-sucesso" />Nenhum comando livre é aceito. Cada operação é validada e registrada antes da execução.</div></Pagina>;
+}
