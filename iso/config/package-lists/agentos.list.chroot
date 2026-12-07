@@ -4,6 +4,9 @@ curl
 wget
 ca-certificates
 git
+nodejs
+npm
+ffmpeg
 nano
 less
 unzip

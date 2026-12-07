@@ -21,6 +21,8 @@ export type Estado = {
 };
 export type Dia = Uso & { dia: string };
 export type Modelo = { id: string; provedor: string; nome: string };
+export type Modulo = { id: string; nome: string; descricao: string; estado: "pronto" | "parcial" | "planejado"; recursos: string[] };
+export type Modulos = { modulos: Modulo[]; ferramentas: Record<string, boolean> };
 export type ConversaResumo = { id: string; titulo: string; modelo: string; criada: number; atualizada: number; mensagens: number };
 export type Conversa = ConversaResumo & { mensagens: Array<MensagemChat & { meta?: MetaResposta }> };
 

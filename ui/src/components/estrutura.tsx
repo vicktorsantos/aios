@@ -1,5 +1,5 @@
 import * as React from "react";
-import { Bot, Cpu, LayoutDashboard, LogOut, MessageSquare, Moon, PiggyBank, Sun } from "lucide-react";
+import { Bot, Boxes, Cpu, LayoutDashboard, LogOut, MessageSquare, Moon, PiggyBank, Sun } from "lucide-react";
 import soiaTinta from "@/assets/soia-tinta.png";
 import soiaCreme from "@/assets/soia-creme.png";
 import { Caramelo } from "./caramelo";
@@ -12,6 +12,7 @@ export const PAGINAS = [
   { id: "agentes", rotulo: "Agentes", icone: Bot },
   { id: "ias", rotulo: "IAs", icone: Cpu },
   { id: "economia", rotulo: "Economia", icone: PiggyBank },
+  { id: "modulos", rotulo: "Módulos", icone: Boxes },
 ] as const;
 
 export function Marca({ compacta = false }: { compacta?: boolean }) {
@@ -35,7 +36,7 @@ export function Estrutura({
       {/* barra lateral (desktop) */}
       <aside className="sticky top-0 hidden h-dvh flex-col border-r bg-superficie px-3 py-5 md:flex">
         <div className="px-2"><Marca /></div>
-        <nav aria-label="Principal" className="mt-8 flex flex-col gap-0.5">
+      <nav aria-label="Principal" className="mt-8 flex flex-col gap-0.5">
           {PAGINAS.map((p) => {
             const ativa = rota === p.id;
             return (
@@ -84,7 +85,7 @@ export function Estrutura({
       <main className="min-w-0 overflow-x-clip pb-24 md:pb-0">{children}</main>
 
       {/* abas inferiores (celular) */}
-      <nav aria-label="Principal" className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t bg-superficie/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden">
+      <nav aria-label="Principal" className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-6 border-t bg-superficie/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden">
         {PAGINAS.map((p) => {
           const ativa = rota === p.id;
           return (

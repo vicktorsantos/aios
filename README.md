@@ -22,6 +22,20 @@ Otimizado inicialmente para notebook Intel Core i3 (10ª geração) com 8 GB de 
 | **Desempenho** | RAM comprimida (zram), proteção contra travamento por falta de memória, IA local ajustada para 2 núcleos, energia inteligente, carga da bateria limitada a 80% |
 | **Segurança** | Chaves de API só no gateway, painel com login, firewall ativo, segredos únicos gerados no primeiro boot |
 
+## Módulos do SOIA
+
+O painel em **Módulos** apresenta o estado detectado de cada área:
+
+- **SOIA Core**: gateway multi-IA, Ollama, roteamento, economia e agentes isolados;
+- **CIA**: conversa em streaming, múltiplos provedores e histórico persistente;
+- **DevLab**: Git, Python, Node/npm e integração com GitHub;
+- **TestLab**: testes Python, build do painel e validação contínua no GitHub Actions;
+- **Office AI**: rascunho e revisão de documentos pelo histórico da CIA;
+- **Studio**: preparação de mídia com FFmpeg;
+- **Publisher**: checklist e integrações de publicação, sempre exigindo autenticação explícita do usuário.
+
+Dependências ausentes aparecem como **Parcial** no painel; nenhuma chave ou conta externa é criada automaticamente.
+
 ## Instalar
 
 1. Baixe a ISO em **[Releases](../../releases)** (`soia-1.0-amd64.iso`).

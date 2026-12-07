@@ -14,6 +14,7 @@ import os
 import re
 import secrets
 import sqlite3
+import shutil
 import subprocess
 import time
 import urllib.request
@@ -167,6 +168,24 @@ def logout(req: Request, _: str = Depends(sessao)):
 @app.get("/api/eu")
 def eu(_: str = Depends(sessao)):
     return {"usuario": USUARIO}
+
+
+@app.get("/api/modulos")
+def modulos(_: str = Depends(sessao)):
+    """Inventário das áreas do SOIA e das dependências detectadas nesta máquina."""
+    ferramentas = {nome: shutil.which(nome) is not None for nome in ("git", "python3", "node", "npm", "ffmpeg", "gh", "yt-dlp")}
+    return {
+        "modulos": [
+            {"id": "core", "nome": "SOIA Core", "descricao": "Roteamento local/nuvem, economia, segurança e agentes.", "estado": "pronto", "recursos": ["Gateway multi-IA", "Ollama", "Agentes isolados"]},
+            {"id": "cia", "nome": "CIA", "descricao": "Central de Inteligência Artificial com histórico persistente.", "estado": "pronto", "recursos": ["Chat em streaming", "Histórico SQLite", "Modelos locais e externos"]},
+            {"id": "devlab", "nome": "DevLab", "descricao": "Ambiente para projetos, código e integração com GitHub.", "estado": "pronto" if ferramentas["git"] and ferramentas["python3"] else "parcial", "recursos": [f"Git {'disponível' if ferramentas['git'] else 'ausente'}", f"Python {'disponível' if ferramentas['python3'] else 'ausente'}", f"Node {'disponível' if ferramentas['node'] else 'ausente'}"]},
+            {"id": "testlab", "nome": "TestLab", "descricao": "Validação automatizada e diagnóstico seguro de projetos.", "estado": "pronto" if ferramentas["python3"] and ferramentas["npm"] else "parcial", "recursos": ["Testes Python", "Build do painel", "CI no GitHub Actions"]},
+            {"id": "office", "nome": "Office AI", "descricao": "Espaço para rascunhos, revisão e geração de documentos com IA.", "estado": "parcial", "recursos": ["CIA para redação", "Histórico persistente", "Exportação planejada"]},
+            {"id": "studio", "nome": "Studio", "descricao": "Preparação de áudio, vídeo e cortes para publicação.", "estado": "pronto" if ferramentas["ffmpeg"] else "parcial", "recursos": [f"FFmpeg {'disponível' if ferramentas['ffmpeg'] else 'instalação pendente'}", "Fila de produção", "Metadados de mídia"]},
+            {"id": "publisher", "nome": "Publisher", "descricao": "Checklist e integrações para publicar em plataformas externas.", "estado": "parcial" if ferramentas["gh"] else "planejado", "recursos": [f"GitHub CLI {'disponível' if ferramentas['gh'] else 'ausente'}", f"yt-dlp {'disponível' if ferramentas['yt-dlp'] else 'ausente'}", "Publicação exige autenticação do usuário"]},
+        ],
+        "ferramentas": ferramentas,
+    }
 
 
 @app.get("/api/conversas")

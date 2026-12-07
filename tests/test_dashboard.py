@@ -32,6 +32,11 @@ class DashboardConversationTests(unittest.TestCase):
         with self.assertRaises(self.dashboard.HTTPException):
             self.dashboard._mensagens_validas([{"role": "system", "content": "não permitido"}])
 
+    def test_catalogo_de_modulos_tem_nucleos_previstos(self):
+        catalogo = self.dashboard.modulos(None)["modulos"]
+        ids = {m["id"] for m in catalogo}
+        self.assertTrue({"core", "cia", "devlab", "testlab", "office", "studio", "publisher"} <= ids)
+
     def test_banco_de_conversas_grava_e_le(self):
         cid = "12345678-1234-5678-1234-567812345678"
         mensagens = self.dashboard._mensagens_validas([{"role": "user", "content": "Olá"}])
