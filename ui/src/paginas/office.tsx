@@ -1,7 +1,7 @@
 import * as React from "react";
-import { Clipboard, FileText, LoaderCircle, Sparkles } from "lucide-react";
+import { Clipboard, Download, FileText, LoaderCircle, Sparkles } from "lucide-react";
 import { toast } from "sonner";
-import { conversar } from "@/lib/api";
+import { conversar, exportarDocumento } from "@/lib/api";
 import { Cabecalho, Pagina } from "@/components/estrutura";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -55,6 +55,15 @@ export function Office() {
     toast.success("Texto copiado");
   }
 
+  async function exportar(formato: "txt" | "md" | "docx" | "pdf") {
+    try {
+      const blob = await exportarDocumento({ titulo, texto, formato });
+      const url = URL.createObjectURL(blob); const a = document.createElement("a");
+      a.href = url; a.download = `${titulo.replace(/[^a-z0-9_-]+/gi, "-").replace(/^-|-$/g, "") || "documento-soia"}.${formato}`; a.click(); URL.revokeObjectURL(url);
+      toast.success(`Arquivo .${formato} exportado`);
+    } catch (e) { toast.error("Não consegui exportar", { description: (e as Error).message }); }
+  }
+
   return (
     <Pagina larga>
       <Cabecalho titulo="Office AI" descricao="Rascunhe, revise e estruture documentos usando o gateway do SOIA." acoes={<Button variante="secundario" onClick={copiar} disabled={!texto}><Clipboard /> Copiar</Button>} />
@@ -70,6 +79,7 @@ export function Office() {
             <Button className="w-full justify-start" variante="secundario" onClick={() => acao("melhorar")} disabled={agindo || !texto.trim()}><Sparkles /> Melhorar clareza</Button>
             <Button className="w-full justify-start" variante="secundario" onClick={() => acao("resumir")} disabled={agindo || !texto.trim()}><Sparkles /> Resumir em tópicos</Button>
             {agindo && <Button className="w-full" variante="secundario" onClick={() => controle.current?.abort()}>Parar</Button>}
+            <div className="border-t pt-3"><p className="mb-2 flex items-center gap-2 text-xs font-medium text-texto-suave"><Download className="size-3.5" />Exportar arquivo</p><div className="grid grid-cols-2 gap-2">{(["md", "txt", "docx", "pdf"] as const).map((formato) => <Button key={formato} tamanho="pequeno" variante="secundario" onClick={() => exportar(formato)} disabled={agindo || !texto.trim()}>.{formato}</Button>)}</div></div>
             <p className="pt-3 text-xs leading-5 text-texto-suave">O rascunho é salvo localmente neste perfil. O texto só é enviado ao gateway quando você aciona uma ação.</p>
           </CardContent>
         </Card>

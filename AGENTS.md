@@ -34,6 +34,7 @@ python -m pip install -r tests/requirements.txt
 python -m unittest discover -s tests -v
 cd ui && npm ci && npm audit --audit-level=high && npm run build
 shellcheck -S error iso/config/includes.chroot/usr/lib/agentos/*.sh iso/config/includes.chroot/opt/agentos/bin/agentos
+scripts/validar-iso.sh saida/soia-<versao>-amd64.iso
 ```
 
 Se o build da interface alterar arquivos compilados, inclua esses arquivos na mesma mudança.

@@ -56,6 +56,7 @@ Teste antes numa máquina virtual (VirtualBox): tipo *Linux / Debian 64-bit*, 4 
 | Conectar o GitHub | Configurações → **GitHub**, ou `soia github` |
 | VPN | Configurações → **VPN**, ou `soia vpn` |
 | Wi-Fi e redes | ícone de rede na barra superior, ou `soia rede` |
+| Diagnosticar hardware e serviços | `soia diagnostico` |
 | Adicionar chaves de IA | `soia chaves` |
 | Criar um agente | `soia novo meu-agente`, depois `soia config meu-agente` e `soia iniciar meu-agente` |
 | Ver gasto e economia | Painel → **Economia**, ou `soia uso 30` |
@@ -76,6 +77,7 @@ ia.messages.create(model="auto", max_tokens=500, messages=[{"role": "user", "con
 | Parte | Onde | Como |
 |---|---|---|
 | Painel (React + Vite + Tailwind, componentes no padrão shadcn/ui) | `ui/` | `npm install`, `npm run dev` (abre o *agentation* para anotações visuais), `npm run build` (gera em `iso/.../dashboard/ui`) |
+| Release/ISO | `VERSION`, `build.sh`, `scripts/validar-iso.sh` | tag `v0.2.0` aciona a construção e publicação automatizadas; valide o arquivo com `scripts/validar-iso.sh` |
 | Backend do painel | `iso/config/includes.chroot/opt/agentos/dashboard/app.py` | FastAPI |
 | Gateway de IA | `iso/config/includes.chroot/opt/agentos/gateway/gateway.py` | FastAPI + httpx |
 | Comando `soia` | `iso/config/includes.chroot/opt/agentos/bin/agentos` | Bash |

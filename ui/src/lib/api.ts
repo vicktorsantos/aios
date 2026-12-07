@@ -136,3 +136,17 @@ export function salvarConversa(conversa: { id: string; modelo: string; mensagens
 export function apagarConversa(id: string) {
   return api<{ ok: boolean }>(`/api/conversas/${encodeURIComponent(id)}`, { method: "DELETE" });
 }
+
+export function exportarDocumento(dados: { titulo: string; texto: string; formato: "txt" | "md" | "docx" | "pdf" }) {
+  return fetch("/api/documentos/exportar", { method: "POST", credentials: "same-origin", headers: { "content-type": "application/json", "x-soia": "1" }, body: JSON.stringify(dados) }).then(async (r) => {
+    if (!r.ok) throw new ErroApi(r.status, (await r.json().catch(() => ({}))).erro || `Erro ${r.status}`);
+    return r.blob();
+  });
+}
+
+export type Projeto = { nome: string; atualizado: number };
+export function listarProjetos() { return api<{ projetos: Projeto[] }>("/api/devlab/projetos"); }
+export function criarProjeto(nome: string) { return api<{ nome: string }>("/api/devlab/projetos", { method: "POST", body: JSON.stringify({ nome }) }); }
+export function listarArquivosProjeto(nome: string) { return api<{ arquivos: string[] }>(`/api/devlab/projetos/${encodeURIComponent(nome)}/arquivos`); }
+export function lerArquivoProjeto(nome: string, caminho: string) { return api<{ caminho: string; conteudo: string }>(`/api/devlab/projetos/${encodeURIComponent(nome)}/arquivo/${caminho.split("/").map(encodeURIComponent).join("/")}`); }
+export function gravarArquivoProjeto(nome: string, caminho: string, conteudo: string) { return api<{ ok: boolean }>(`/api/devlab/projetos/${encodeURIComponent(nome)}/arquivo/${caminho.split("/").map(encodeURIComponent).join("/")}`, { method: "PUT", body: JSON.stringify({ conteudo }) }); }

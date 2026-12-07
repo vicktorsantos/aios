@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import hmac
+import io
 import json
 import os
 import re
@@ -19,6 +20,8 @@ import subprocess
 import time
 import urllib.request
 import uuid
+import zipfile
+from xml.sax.saxutils import escape as xml_escape
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -35,6 +38,7 @@ OLLAMA_URL = os.environ.get("OLLAMA_URL", "http://127.0.0.1:11434")
 GATEWAY_URL = os.environ.get("AGENTOS_GATEWAY", "http://127.0.0.1:8090")
 DB_GATEWAY = os.environ.get("AGENTOS_GATEWAY_DB", "/var/lib/agentos-gateway/gateway.db")
 DB_CONVERSAS = os.environ.get("AGENTOS_CONVERSAS_DB", "/var/lib/agentos-dashboard/conversas.db")
+DEVLAB_DIR = Path(os.environ.get("AGENTOS_DEVLAB_DIR", "/var/lib/agentos-dashboard/projetos"))
 SEGREDO_ARQ = Path(os.environ.get("AGENTOS_SEGREDO", "/etc/agentos/gateway.secret"))
 UI_DIR = Path(os.environ.get("SOIA_UI", Path(__file__).parent / "ui"))
 USUARIO = os.environ.get("PAINEL_USUARIO", "admin")
@@ -106,6 +110,7 @@ def _titulo_conversa(mensagens: list[dict], titulo: object) -> str:
 
 with _db_conversas():
     pass
+DEVLAB_DIR.mkdir(parents=True, exist_ok=True)
 
 
 def cliente() -> httpx.AsyncClient:
@@ -241,6 +246,122 @@ def apagar_conversa(conversa_id: str, _: str = Depends(sessao)):
     if cur.rowcount == 0:
         raise HTTPException(404, "Conversa não encontrada")
     return {"ok": True}
+
+
+def _texto_documento(d: dict) -> tuple[str, str]:
+    titulo = str(d.get("titulo") or "Documento SOIA")[:120]
+    texto = str(d.get("texto") or "")
+    if len(texto) > 500_000:
+        raise HTTPException(413, "Documento excede o limite de 500 KB")
+    return titulo, texto
+
+
+def _docx_bytes(titulo: str, texto: str) -> bytes:
+    paragrafos = "".join(f"<w:p><w:r><w:t xml:space=\"preserve\">{xml_escape(linha)}</w:t></w:r></w:p>" for linha in (titulo, "", *texto.splitlines()))
+    arquivos = {
+        "[Content_Types].xml": "<?xml version=\"1.0\" encoding=\"UTF-8\"?><Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"><Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/><Default Extension=\"xml\" ContentType=\"application/xml\"/><Override PartName=\"/word/document.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml\"/></Types>",
+        "_rels/.rels": "<?xml version=\"1.0\" encoding=\"UTF-8\"?><Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" Target=\"word/document.xml\"/></Relationships>",
+        "word/document.xml": f"<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:body>{paragrafos}<w:sectPr/></w:body></w:document>",
+    }
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+        for nome, conteudo in arquivos.items(): z.writestr(nome, conteudo)
+    return out.getvalue()
+
+
+def _pdf_bytes(titulo: str, texto: str) -> bytes:
+    linhas = [titulo, "", *texto.splitlines()]
+    linhas = [linha.encode("latin-1", "replace")[:110] for linha in linhas]
+    comandos = [b"BT", b"/F1 12 Tf", b"50 790 Td"]
+    for i, linha in enumerate(linhas[:48]):
+        if i: comandos.append(b"0 -16 Td")
+        comandos.append(b"(" + linha.replace(b"\\", b"\\\\").replace(b"(", b"\\(").replace(b")", b"\\)") + b") Tj")
+    comandos.append(b"ET")
+    stream = b"\n".join(comandos)
+    objetos = [b"<< /Type /Catalog /Pages 2 0 R >>", b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>", b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>", b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>", f"<< /Length {len(stream)} >>\nstream\n".encode() + stream + b"\nendstream"]
+    pdf = bytearray(b"%PDF-1.4\n")
+    offsets = []
+    for i, obj in enumerate(objetos, 1): offsets.append(len(pdf)); pdf.extend(f"{i} 0 obj\n".encode() + obj + b"\nendobj\n")
+    xref = len(pdf); pdf.extend(f"xref\n0 {len(objetos)+1}\n0000000000 65535 f \n".encode()); pdf.extend(b"".join(f"{o:010d} 00000 n \n".encode() for o in offsets)); pdf.extend(f"trailer\n<< /Size {len(objetos)+1} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n".encode())
+    return bytes(pdf)
+
+
+@app.post("/api/documentos/exportar")
+async def exportar_documento(req: Request, _: str = Depends(sessao)):
+    try: d = await req.json()
+    except ValueError: raise HTTPException(400, "JSON inválido")
+    titulo, texto = _texto_documento(d)
+    formato = str(d.get("formato") or "txt").lower()
+    if formato == "docx": dados, media, extensao = _docx_bytes(titulo, texto), "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "docx"
+    elif formato == "pdf": dados, media, extensao = _pdf_bytes(titulo, texto), "application/pdf", "pdf"
+    elif formato == "md": dados, media, extensao = f"# {titulo}\n\n{texto}\n".encode(), "text/markdown; charset=utf-8", "md"
+    else: dados, media, extensao = texto.encode(), "text/plain; charset=utf-8", "txt"
+    nome = re.sub(r"[^a-zA-Z0-9_-]+", "-", titulo).strip("-")[:60] or "documento-soia"
+    return Response(dados, media_type=media, headers={"content-disposition": f'attachment; filename="{nome}.{extensao}"'})
+
+
+PROJETO_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,47}$")
+
+
+def _projeto(nome: str) -> Path:
+    if not PROJETO_RE.fullmatch(nome): raise HTTPException(400, "Nome de projeto inválido")
+    alvo = (DEVLAB_DIR / nome).resolve()
+    if DEVLAB_DIR.resolve() not in alvo.parents: raise HTTPException(400, "Caminho inválido")
+    if not alvo.is_dir(): raise HTTPException(404, "Projeto não encontrado")
+    return alvo
+
+
+@app.get("/api/devlab/projetos")
+def devlab_projetos(_: str = Depends(sessao)):
+    return {"projetos": [{"nome": p.name, "atualizado": p.stat().st_mtime} for p in sorted(DEVLAB_DIR.iterdir()) if p.is_dir()]}
+
+
+@app.post("/api/devlab/projetos")
+async def devlab_criar(req: Request, _: str = Depends(sessao)):
+    try: nome = str((await req.json()).get("nome") or "").strip().lower()
+    except ValueError: raise HTTPException(400, "JSON inválido")
+    if not PROJETO_RE.fullmatch(nome): raise HTTPException(400, "Use letras minúsculas, números, hífen ou sublinhado")
+    alvo = DEVLAB_DIR / nome
+    if alvo.exists(): raise HTTPException(409, "Projeto já existe")
+    alvo.mkdir(parents=True)
+    (alvo / "README.md").write_text(f"# {nome}\n\nProjeto criado no DevLab do SOIA.\n", encoding="utf-8")
+    return {"nome": nome}
+
+
+@app.get("/api/devlab/projetos/{nome}/arquivos")
+def devlab_arquivos(nome: str, _: str = Depends(sessao)):
+    raiz = _projeto(nome)
+    arquivos = [str(p.relative_to(raiz)).replace("\\", "/") for p in raiz.rglob("*") if p.is_file() and not p.is_symlink()]
+    return {"arquivos": sorted(arquivos)[:500]}
+
+
+def _arquivo_de_projeto(nome: str, caminho: str) -> Path:
+    raiz = _projeto(nome)
+    alvo = (raiz / caminho).resolve()
+    if raiz not in alvo.parents or alvo.is_symlink(): raise HTTPException(400, "Caminho inválido")
+    if len(str(alvo.relative_to(raiz))) > 240: raise HTTPException(400, "Caminho longo demais")
+    return alvo
+
+
+@app.get("/api/devlab/projetos/{nome}/arquivo/{caminho:path}")
+def devlab_ler(nome: str, caminho: str, _: str = Depends(sessao)):
+    alvo = _arquivo_de_projeto(nome, caminho)
+    if not alvo.is_file(): raise HTTPException(404, "Arquivo não encontrado")
+    try: conteudo = alvo.read_text(encoding="utf-8")
+    except UnicodeDecodeError: raise HTTPException(415, "Arquivo não textual")
+    if len(conteudo) > 500_000: raise HTTPException(413, "Arquivo excede 500 KB")
+    return {"caminho": caminho, "conteudo": conteudo}
+
+
+@app.put("/api/devlab/projetos/{nome}/arquivo/{caminho:path}")
+async def devlab_gravar(nome: str, caminho: str, req: Request, _: str = Depends(sessao)):
+    alvo = _arquivo_de_projeto(nome, caminho)
+    try: d = await req.json(); conteudo = str(d.get("conteudo") or "")
+    except ValueError: raise HTTPException(400, "JSON inválido")
+    if len(conteudo) > 500_000: raise HTTPException(413, "Arquivo excede 500 KB")
+    alvo.parent.mkdir(parents=True, exist_ok=True)
+    alvo.write_text(conteudo, encoding="utf-8")
+    return {"ok": True, "caminho": caminho}
 
 
 # ---------------------------------------------------------------- sistema ---
