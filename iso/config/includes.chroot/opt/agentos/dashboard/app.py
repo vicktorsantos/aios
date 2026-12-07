@@ -402,6 +402,48 @@ async def core_executar(req: Request, _: str = Depends(sessao)):
     return {"acao": acao, "resultado": resultado, "saida": saida}
 
 
+@app.post("/api/core/intencao")
+async def core_intencao(req: Request, _: str = Depends(sessao)):
+    """Converte linguagem natural em uma ação allowlist; nunca executa ações implicitamente."""
+    try: texto = str((await req.json()).get("texto") or "").strip().lower()
+    except ValueError: raise HTTPException(400, "JSON inválido")
+    regras = [("diagnostico", ("diagnóstico", "diagnostico", "hardware", "saúde do sistema")), ("gateway", ("gateway", "serviço de ia", "saude")), ("modelos", ("modelo local", "modelos locais", "ollama"))]
+    for acao, termos in regras:
+        if any(t in texto for t in termos):
+            return {"intencao": acao, "confirmacao_necessaria": False, "mensagem": f"Intenção reconhecida: {acao}. Confirme a execução no painel."}
+    return {"intencao": None, "confirmacao_necessaria": True, "mensagem": "Não encontrei uma ação segura correspondente. Nenhum comando foi executado."}
+
+
+@app.post("/api/agentes/orquestrar")
+async def agentes_orquestrar(req: Request, _: str = Depends(sessao)):
+    """Planeja uma tarefa multiagente sem executar código arbitrário."""
+    try: d = await req.json(); tarefa = str(d.get("tarefa") or "").strip()[:500]
+    except ValueError: raise HTTPException(400, "JSON inválido")
+    if not tarefa: raise HTTPException(400, "Tarefa obrigatória")
+    agentes = sorted(p.name for p in AGENTES_DIR.iterdir() if p.is_dir()) if AGENTES_DIR.exists() else []
+    plano = [{"papel": "planejador", "agente": agentes[0] if agentes else None, "acao": "decompor tarefa e solicitar confirmação"}, {"papel": "validador", "agente": agentes[1] if len(agentes) > 1 else None, "acao": "revisar resultado e registrar auditoria"}]
+    _auditar("multiagente:planejar", "ok", tarefa)
+    return {"tarefa": tarefa, "estado": "planejado", "execucao_automatica": False, "plano": plano}
+
+
+@app.get("/api/seguranca/permissoes")
+def seguranca_permissoes(_: str = Depends(sessao)):
+    return {"modo": "deny-by-default", "confirmacao_acoes_sensiveis": True, "allowlist_core": True, "auditoria": True, "sandbox_agentes": True, "permissoes": ["estado", "diagnostico", "modelos", "testes"]}
+
+
+@app.get("/api/diagnostico/ambiente")
+def diagnostico_ambiente(_: str = Depends(sessao)):
+    rede = shutil.which("nmcli") is not None
+    persistencia = Path("/run/live/medium").exists() and any(Path("/live").glob("*.cfg")) if Path("/live").exists() else False
+    return {"wifi_ferramenta": rede, "ollama": shutil.which("ollama") is not None, "ffmpeg": shutil.which("ffmpeg") is not None, "persistencia_live": persistencia, "instalador": Path("/usr/lib/finish-install.d").exists() or Path("/usr/sbin/live-installer-launcher").exists(), "observacao": "Validação de hardware ainda requer execução na ISO."}
+
+
+@app.post("/api/diagnostico/benchmark")
+def diagnostico_benchmark(_: str = Depends(sessao)):
+    inicio = time.perf_counter(); dados = {"cpu_percent": psutil.cpu_percent(interval=0.2), "memoria_percent": psutil.virtual_memory().percent, "disco_percent": psutil.disk_usage("/").percent}; dados["duracao_ms"] = round((time.perf_counter() - inicio) * 1000, 2)
+    _auditar("benchmark:recursos", "ok", json.dumps(dados)); return dados
+
+
 @app.get("/api/core/auditoria")
 def core_auditoria(limite: int = 100, _: str = Depends(sessao)):
     with _db_conversas() as con:

@@ -24,6 +24,6 @@ lb config noauto \
   --iso-publisher "SOIA" \
   --iso-volume "SOIA" \
   --image-name soia \
-  --bootappend-live "boot=live components quiet splash locales=pt_BR.UTF-8 keyboard-layouts=br timezone=America/Belem username=usuario hostname=agentos" \
+  --bootappend-live "boot=live components persistence persistence-label=SOIA quiet splash locales=pt_BR.UTF-8 keyboard-layouts=br timezone=America/Belem username=usuario hostname=agentos" \
   --bootappend-install "locale=pt_BR.UTF-8 keymap=br" \
   "${@}"
