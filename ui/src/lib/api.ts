@@ -150,3 +150,15 @@ export function criarProjeto(nome: string) { return api<{ nome: string }>("/api/
 export function listarArquivosProjeto(nome: string) { return api<{ arquivos: string[] }>(`/api/devlab/projetos/${encodeURIComponent(nome)}/arquivos`); }
 export function lerArquivoProjeto(nome: string, caminho: string) { return api<{ caminho: string; conteudo: string }>(`/api/devlab/projetos/${encodeURIComponent(nome)}/arquivo/${caminho.split("/").map(encodeURIComponent).join("/")}`); }
 export function gravarArquivoProjeto(nome: string, caminho: string, conteudo: string) { return api<{ ok: boolean }>(`/api/devlab/projetos/${encodeURIComponent(nome)}/arquivo/${caminho.split("/").map(encodeURIComponent).join("/")}`, { method: "PUT", body: JSON.stringify({ conteudo }) }); }
+export type TesteLab = { id: string; nome: string; descricao: string };
+export function listarTestes() { return api<{ testes: TesteLab[]; isolamento: string }>("/api/testlab"); }
+export function executarTeste(teste: string) { return api<{ teste: string; resultado: string; saida: string }>("/api/testlab/executar", { method: "POST", body: JSON.stringify({ teste }) }); }
+export function studioStatus() { return api<{ ffmpeg: boolean; ffprobe: boolean; arquivos: Array<{ nome: string; tamanho: number }> }>("/api/studio"); }
+export function studioInfo(arquivo: string) { return api<Record<string, unknown>>("/api/studio/info", { method: "POST", body: JSON.stringify({ arquivo }) }); }
+export type PublisherDraft = { id: string; plataforma: string; titulo: string; descricao: string; arquivo: string; estado: string; criada: number; atualizada: number };
+export function publisherStatus() { return api<{ plataformas: Array<{ id: string; nome: string; autenticado: boolean }>; rascunhos: PublisherDraft[] }>("/api/publisher"); }
+export function criarDraftPublisher(dados: { plataforma: string; titulo: string; descricao: string; arquivo?: string }) { return api<{ id: string; estado: string }>("/api/publisher/drafts", { method: "POST", body: JSON.stringify(dados) }); }
+export function listarModelosLocais() { return api<{ modelos: string[]; ativo: boolean }>("/api/modelos/local"); }
+export function baixarModeloLocal(modelo: string) { return api<{ resultado: string; saida: string }>("/api/modelos/local/baixar", { method: "POST", body: JSON.stringify({ modelo }) }); }
+export function removerModeloLocal(modelo: string) { return api<{ ok: boolean }>(`/api/modelos/local/${modelo.split("/").map(encodeURIComponent).join("/")}`, { method: "DELETE" }); }
+export function salvarDocumento(dados: { id?: string; titulo: string; texto: string }) { return api<{ id: string; titulo: string; atualizada: number }>("/api/documentos", { method: "POST", body: JSON.stringify(dados) }); }

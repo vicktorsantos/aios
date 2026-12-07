@@ -39,6 +39,7 @@ GATEWAY_URL = os.environ.get("AGENTOS_GATEWAY", "http://127.0.0.1:8090")
 DB_GATEWAY = os.environ.get("AGENTOS_GATEWAY_DB", "/var/lib/agentos-gateway/gateway.db")
 DB_CONVERSAS = os.environ.get("AGENTOS_CONVERSAS_DB", "/var/lib/agentos-dashboard/conversas.db")
 DEVLAB_DIR = Path(os.environ.get("AGENTOS_DEVLAB_DIR", "/var/lib/agentos-dashboard/projetos"))
+MEDIA_DIR = Path(os.environ.get("AGENTOS_MEDIA_DIR", "/var/lib/agentos-dashboard/midia"))
 SEGREDO_ARQ = Path(os.environ.get("AGENTOS_SEGREDO", "/etc/agentos/gateway.secret"))
 UI_DIR = Path(os.environ.get("SOIA_UI", Path(__file__).parent / "ui"))
 USUARIO = os.environ.get("PAINEL_USUARIO", "admin")
@@ -60,7 +61,7 @@ def _db_conversas() -> Iterator[sqlite3.Connection]:
     try:
         con.row_factory = sqlite3.Row
         con.execute("PRAGMA journal_mode=WAL")
-        con.execute("""
+        con.executescript("""
             CREATE TABLE IF NOT EXISTS conversas(
               id TEXT PRIMARY KEY,
               titulo TEXT NOT NULL,
@@ -68,7 +69,20 @@ def _db_conversas() -> Iterator[sqlite3.Connection]:
               mensagens TEXT NOT NULL,
               criada REAL NOT NULL,
               atualizada REAL NOT NULL
-            )
+            );
+            CREATE TABLE IF NOT EXISTS documentos(
+              id TEXT PRIMARY KEY, titulo TEXT NOT NULL, texto TEXT NOT NULL,
+              criada REAL NOT NULL, atualizada REAL NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS publisher_drafts(
+              id TEXT PRIMARY KEY, plataforma TEXT NOT NULL, titulo TEXT NOT NULL,
+              descricao TEXT NOT NULL, arquivo TEXT NOT NULL, estado TEXT NOT NULL,
+              criada REAL NOT NULL, atualizada REAL NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS auditoria(
+              id INTEGER PRIMARY KEY, ts REAL NOT NULL, acao TEXT NOT NULL,
+              resultado TEXT NOT NULL, detalhes TEXT NOT NULL
+            );
         """)
         con.commit()
         yield con
@@ -111,6 +125,7 @@ def _titulo_conversa(mensagens: list[dict], titulo: object) -> str:
 with _db_conversas():
     pass
 DEVLAB_DIR.mkdir(parents=True, exist_ok=True)
+MEDIA_DIR.mkdir(parents=True, exist_ok=True)
 
 
 def cliente() -> httpx.AsyncClient:
@@ -185,9 +200,9 @@ def modulos(_: str = Depends(sessao)):
             {"id": "cia", "nome": "CIA", "descricao": "Central de Inteligência Artificial com histórico persistente.", "estado": "pronto", "recursos": ["Chat em streaming", "Histórico SQLite", "Modelos locais e externos"]},
             {"id": "devlab", "nome": "DevLab", "descricao": "Ambiente para projetos, código e integração com GitHub.", "estado": "pronto" if ferramentas["git"] and ferramentas["python3"] else "parcial", "recursos": [f"Git {'disponível' if ferramentas['git'] else 'ausente'}", f"Python {'disponível' if ferramentas['python3'] else 'ausente'}", f"Node {'disponível' if ferramentas['node'] else 'ausente'}"]},
             {"id": "testlab", "nome": "TestLab", "descricao": "Validação automatizada e diagnóstico seguro de projetos.", "estado": "pronto" if ferramentas["python3"] and ferramentas["npm"] else "parcial", "recursos": ["Testes Python", "Build do painel", "CI no GitHub Actions"]},
-            {"id": "office", "nome": "Office AI", "descricao": "Espaço para rascunhos, revisão e geração de documentos com IA.", "estado": "parcial", "recursos": ["CIA para redação", "Histórico persistente", "Exportação planejada"]},
-            {"id": "studio", "nome": "Studio", "descricao": "Preparação de áudio, vídeo e cortes para publicação.", "estado": "pronto" if ferramentas["ffmpeg"] else "parcial", "recursos": [f"FFmpeg {'disponível' if ferramentas['ffmpeg'] else 'instalação pendente'}", "Fila de produção", "Metadados de mídia"]},
-            {"id": "publisher", "nome": "Publisher", "descricao": "Checklist e integrações para publicar em plataformas externas.", "estado": "parcial" if ferramentas["gh"] else "planejado", "recursos": [f"GitHub CLI {'disponível' if ferramentas['gh'] else 'ausente'}", f"yt-dlp {'disponível' if ferramentas['yt-dlp'] else 'ausente'}", "Publicação exige autenticação do usuário"]},
+            {"id": "office", "nome": "Office AI", "descricao": "Editor persistente, revisão, resumo e exportação de documentos.", "estado": "pronto", "recursos": ["CIA para redação", "Documentos SQLite", "TXT, Markdown, DOCX e PDF"]},
+            {"id": "studio", "nome": "Studio", "descricao": "Inventário de mídia e leitura de metadados com FFmpeg.", "estado": "pronto" if ferramentas["ffmpeg"] else "parcial", "recursos": [f"FFmpeg {'disponível' if ferramentas['ffmpeg'] else 'instalação pendente'}", "Workspace de mídia", "Metadados via ffprobe"]},
+            {"id": "publisher", "nome": "Publisher", "descricao": "Rascunhos e checklist para publicação em plataformas externas.", "estado": "parcial", "recursos": ["Drafts persistentes", "YouTube, TikTok e Kwai", "Publicação exige autenticação do usuário"]},
         ],
         "ferramentas": ferramentas,
     }
@@ -362,6 +377,142 @@ async def devlab_gravar(nome: str, caminho: str, req: Request, _: str = Depends(
     alvo.parent.mkdir(parents=True, exist_ok=True)
     alvo.write_text(conteudo, encoding="utf-8")
     return {"ok": True, "caminho": caminho}
+
+
+def _auditar(acao: str, resultado: str, detalhes: str = "") -> None:
+    with _db_conversas() as con:
+        con.execute("INSERT INTO auditoria(ts,acao,resultado,detalhes) VALUES(?,?,?,?)", (time.time(), acao, resultado, detalhes[-2000:]))
+
+
+@app.get("/api/core/acoes")
+def core_acoes(_: str = Depends(sessao)):
+    return {"acoes": [{"id": "diagnostico", "nome": "Executar diagnóstico", "descricao": "Hardware, rede e serviços"}, {"id": "gateway", "nome": "Verificar gateway", "descricao": "Saúde do gateway local"}, {"id": "modelos", "nome": "Listar modelos locais", "descricao": "Modelos instalados no Ollama"}]}
+
+
+@app.post("/api/core/acoes")
+async def core_executar(req: Request, _: str = Depends(sessao)):
+    try: acao = str((await req.json()).get("acao") or "")
+    except ValueError: raise HTTPException(400, "JSON inválido")
+    comandos = {"diagnostico": ["/usr/lib/agentos/diagnostico-hardware.sh"], "gateway": ["curl", "-fsS", "http://127.0.0.1:8090/saude"], "modelos": ["ollama", "list"]}
+    if acao not in comandos: raise HTTPException(400, "Ação não permitida")
+    try: r = subprocess.run(comandos[acao], capture_output=True, text=True, timeout=60)
+    except (OSError, subprocess.TimeoutExpired) as e: _auditar(acao, "erro", str(e)); raise HTTPException(503, "Ação indisponível")
+    resultado = "ok" if r.returncode == 0 else "erro"; saida = (r.stdout or r.stderr).strip()[-12000:]
+    _auditar(acao, resultado, saida)
+    return {"acao": acao, "resultado": resultado, "saida": saida}
+
+
+@app.get("/api/core/auditoria")
+def core_auditoria(limite: int = 100, _: str = Depends(sessao)):
+    with _db_conversas() as con:
+        rows = con.execute("SELECT ts, acao, resultado, detalhes FROM auditoria ORDER BY id DESC LIMIT ?", (max(1, min(limite, 200)),)).fetchall()
+    return {"eventos": [dict(r) for r in rows]}
+
+
+@app.get("/api/testlab")
+def testlab(_: str = Depends(sessao)):
+    return {"testes": [{"id": "python-sintaxe", "nome": "Sintaxe Python", "descricao": "Compila os serviços Python do SOIA"}, {"id": "shell-sintaxe", "nome": "Sintaxe Shell", "descricao": "Valida os scripts instalados"}], "isolamento": "allowlist"}
+
+
+@app.post("/api/testlab/executar")
+async def testlab_executar(req: Request, _: str = Depends(sessao)):
+    try: alvo = str((await req.json()).get("teste") or "")
+    except ValueError: raise HTTPException(400, "JSON inválido")
+    base = Path("/opt/agentos")
+    comandos = {"python-sintaxe": ["python3", "-m", "py_compile", str(base / "gateway/gateway.py"), str(base / "dashboard/app.py")], "shell-sintaxe": ["bash", "-n", str(base / "bin/agentos")]}
+    if alvo not in comandos: raise HTTPException(400, "Teste não permitido")
+    try: r = subprocess.run(comandos[alvo], capture_output=True, text=True, timeout=120, env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"})
+    except (OSError, subprocess.TimeoutExpired) as e: _auditar(f"testlab:{alvo}", "erro", str(e)); raise HTTPException(503, "Teste indisponível")
+    resultado = "ok" if r.returncode == 0 else "erro"; saida = (r.stdout or r.stderr).strip()[-12000:]
+    _auditar(f"testlab:{alvo}", resultado, saida)
+    return {"teste": alvo, "resultado": resultado, "saida": saida}
+
+
+@app.get("/api/studio")
+def studio(_: str = Depends(sessao)):
+    arquivos = [{"nome": str(p.relative_to(MEDIA_DIR)), "tamanho": p.stat().st_size} for p in MEDIA_DIR.rglob("*") if p.is_file() and not p.is_symlink()]
+    return {"ffmpeg": shutil.which("ffmpeg") is not None, "ffprobe": shutil.which("ffprobe") is not None, "arquivos": arquivos[:500]}
+
+
+@app.post("/api/studio/info")
+async def studio_info(req: Request, _: str = Depends(sessao)):
+    try: caminho = str((await req.json()).get("arquivo") or "")
+    except ValueError: raise HTTPException(400, "JSON inválido")
+    alvo = (MEDIA_DIR / caminho).resolve()
+    if MEDIA_DIR.resolve() not in alvo.parents or not alvo.is_file(): raise HTTPException(404, "Mídia não encontrada")
+    if not shutil.which("ffprobe"): raise HTTPException(503, "ffprobe não está instalado")
+    r = subprocess.run(["ffprobe", "-v", "quiet", "-print_format", "json", "-show_format", "-show_streams", str(alvo)], capture_output=True, text=True, timeout=60)
+    if r.returncode != 0: raise HTTPException(422, "Não consegui ler os metadados")
+    return json.loads(r.stdout)
+
+
+@app.get("/api/publisher")
+def publisher(_: str = Depends(sessao)):
+    with _db_conversas() as con: rows = con.execute("SELECT * FROM publisher_drafts ORDER BY atualizada DESC LIMIT 100").fetchall()
+    return {"plataformas": [{"id": "youtube", "nome": "YouTube", "autenticado": False}, {"id": "tiktok", "nome": "TikTok", "autenticado": False}, {"id": "kwai", "nome": "Kwai", "autenticado": False}], "rascunhos": [dict(r) for r in rows]}
+
+
+@app.post("/api/publisher/drafts")
+async def publisher_draft(req: Request, _: str = Depends(sessao)):
+    try: d = await req.json()
+    except ValueError: raise HTTPException(400, "JSON inválido")
+    plataforma = str(d.get("plataforma") or "").lower(); titulo = str(d.get("titulo") or "")[:200]; descricao = str(d.get("descricao") or "")[:5000]; arquivo = str(d.get("arquivo") or "")[:500]
+    if plataforma not in {"youtube", "tiktok", "kwai"} or not titulo: raise HTTPException(400, "Plataforma ou título inválido")
+    ident = str(uuid.uuid4()); agora = time.time()
+    with _db_conversas() as con: con.execute("INSERT INTO publisher_drafts VALUES(?,?,?,?,?,?,?,?)", (ident, plataforma, titulo, descricao, arquivo, "rascunho", agora, agora))
+    return {"id": ident, "estado": "rascunho"}
+
+
+@app.get("/api/modelos/local")
+def modelos_locais(_: str = Depends(sessao)):
+    if not shutil.which("ollama"): return {"modelos": [], "ativo": False}
+    r = subprocess.run(["ollama", "list"], capture_output=True, text=True, timeout=30)
+    linhas = [x.split()[0] for x in r.stdout.splitlines()[1:] if x.split()]
+    return {"modelos": linhas, "ativo": r.returncode == 0}
+
+
+MODELO_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,119}$")
+
+
+@app.post("/api/modelos/local/baixar")
+async def modelo_baixar(req: Request, _: str = Depends(sessao)):
+    try: nome = str((await req.json()).get("modelo") or "")
+    except ValueError: raise HTTPException(400, "JSON inválido")
+    if not MODELO_RE.fullmatch(nome) or not shutil.which("ollama"): raise HTTPException(400, "Modelo inválido ou Ollama ausente")
+    r = subprocess.run(["ollama", "pull", nome], capture_output=True, text=True, timeout=1800); _auditar("modelo:baixar", "ok" if r.returncode == 0 else "erro", r.stdout or r.stderr)
+    return {"resultado": "ok" if r.returncode == 0 else "erro", "saida": (r.stdout or r.stderr)[-4000:]}
+
+
+@app.delete("/api/modelos/local/{modelo:path}")
+def modelo_remover(modelo: str, _: str = Depends(sessao)):
+    if not MODELO_RE.fullmatch(modelo) or not shutil.which("ollama"): raise HTTPException(400, "Modelo inválido ou Ollama ausente")
+    r = subprocess.run(["ollama", "rm", modelo], capture_output=True, text=True, timeout=120); _auditar("modelo:remover", "ok" if r.returncode == 0 else "erro", r.stdout or r.stderr)
+    if r.returncode != 0: raise HTTPException(422, (r.stderr or r.stdout)[-500:])
+    return {"ok": True}
+
+
+@app.get("/api/documentos")
+def documentos(_: str = Depends(sessao)):
+    with _db_conversas() as con: rows = con.execute("SELECT id,titulo,criada,atualizada,length(texto) AS caracteres FROM documentos ORDER BY atualizada DESC LIMIT 100").fetchall()
+    return {"documentos": [dict(r) for r in rows]}
+
+
+@app.post("/api/documentos")
+async def salvar_documento(req: Request, _: str = Depends(sessao)):
+    try: d = await req.json()
+    except ValueError: raise HTTPException(400, "JSON inválido")
+    titulo, texto = _texto_documento(d); ident = str(d.get("id") or uuid.uuid4()); agora = time.time()
+    with _db_conversas() as con: con.execute("INSERT INTO documentos VALUES(?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET titulo=excluded.titulo,texto=excluded.texto,atualizada=excluded.atualizada", (ident, titulo, texto, agora, agora))
+    return {"id": ident, "titulo": titulo, "atualizada": agora}
+
+
+@app.get("/api/documentos/{documento_id}")
+def obter_documento(documento_id: str, _: str = Depends(sessao)):
+    try: ident = str(uuid.UUID(documento_id))
+    except ValueError: raise HTTPException(400, "Documento inválido")
+    with _db_conversas() as con: row = con.execute("SELECT * FROM documentos WHERE id=?", (ident,)).fetchone()
+    if not row: raise HTTPException(404, "Documento não encontrado")
+    return dict(row)
 
 
 # ---------------------------------------------------------------- sistema ---

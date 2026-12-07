@@ -1,7 +1,7 @@
 import * as React from "react";
 import { Clipboard, Download, FileText, LoaderCircle, Sparkles } from "lucide-react";
 import { toast } from "sonner";
-import { conversar, exportarDocumento } from "@/lib/api";
+import { conversar, exportarDocumento, salvarDocumento } from "@/lib/api";
 import { Cabecalho, Pagina } from "@/components/estrutura";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -14,6 +14,7 @@ export function Office() {
   const [titulo, setTitulo] = React.useState("Meu documento");
   const [texto, setTexto] = React.useState("");
   const [agindo, setAgindo] = React.useState(false);
+  const [documentoId, setDocumentoId] = React.useState<string | undefined>();
   const controle = React.useRef<AbortController | null>(null);
 
   React.useEffect(() => {
@@ -64,9 +65,14 @@ export function Office() {
     } catch (e) { toast.error("Não consegui exportar", { description: (e as Error).message }); }
   }
 
+  async function salvar() {
+    try { const d = await salvarDocumento({ id: documentoId, titulo, texto }); setDocumentoId(d.id); toast.success("Documento salvo no SOIA"); }
+    catch (e) { toast.error("Não consegui salvar", { description: (e as Error).message }); }
+  }
+
   return (
     <Pagina larga>
-      <Cabecalho titulo="Office AI" descricao="Rascunhe, revise e estruture documentos usando o gateway do SOIA." acoes={<Button variante="secundario" onClick={copiar} disabled={!texto}><Clipboard /> Copiar</Button>} />
+      <Cabecalho titulo="Office AI" descricao="Rascunhe, revise e estruture documentos usando o gateway do SOIA." acoes={<><Button variante="secundario" onClick={salvar} disabled={!texto}><FileText /> Salvar</Button><Button variante="secundario" onClick={copiar} disabled={!texto}><Clipboard /> Copiar</Button></>} />
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_280px]">
         <Card>
           <CardHeader><div className="flex w-full items-center gap-3"><FileText className="size-5 text-marca" /><input value={titulo} onChange={(e) => setTitulo(e.target.value)} className="min-w-0 flex-1 bg-transparent text-lg font-semibold outline-none" aria-label="Título do documento" /></div></CardHeader>

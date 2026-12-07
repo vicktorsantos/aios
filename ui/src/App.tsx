@@ -14,11 +14,14 @@ import { Economia } from "./paginas/economia";
 import { Modulos } from "./paginas/modulos";
 import { Office } from "./paginas/office";
 import { DevLab } from "./paginas/devlab";
+import { TestLab } from "./paginas/testlab";
+import { Studio } from "./paginas/studio";
+import { Publisher } from "./paginas/publisher";
 
 // overlay de desenvolvimento (agentation): só existe no `npm run dev`
 const FerramentasDev = import.meta.env.DEV ? React.lazy(() => import("./ferramentas-dev")) : () => null;
 
-const TITULOS: Record<string, string> = { inicio: "Início", conversar: "Conversar", agentes: "Agentes", ias: "IAs", economia: "Economia", modulos: "Módulos", office: "Office AI", devlab: "DevLab" };
+const TITULOS: Record<string, string> = { inicio: "Início", conversar: "Conversar", agentes: "Agentes", ias: "IAs", economia: "Economia", modulos: "Módulos", office: "Office AI", devlab: "DevLab", testlab: "TestLab", studio: "Studio", publisher: "Publisher" };
 
 export default function App() {
   const rota = useRota();
@@ -61,7 +64,7 @@ export default function App() {
   } else if (sessao === "fora") {
     conteudo = <Login aoEntrar={() => setSessao("dentro")} />;
   } else {
-    const Pagina = { inicio: Inicio, conversar: Conversar, agentes: Agentes, ias: IAs, economia: Economia, modulos: Modulos, office: Office, devlab: DevLab }[rota] || Inicio;
+    const Pagina = { inicio: Inicio, conversar: Conversar, agentes: Agentes, ias: IAs, economia: Economia, modulos: Modulos, office: Office, devlab: DevLab, testlab: TestLab, studio: Studio, publisher: Publisher }[rota] || Inicio;
     conteudo = (
       <Estrutura rota={rota in TITULOS ? rota : "inicio"} escuro={tema.escuro} aoTema={tema.alternar} aoSair={sair} gatewayAtivo={gateway}>
         <Pagina key={rota} />

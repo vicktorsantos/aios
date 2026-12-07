@@ -1,5 +1,7 @@
-import { CheckCircle2, CircleDashed, Laptop } from "lucide-react";
-import type { Estado, Modelo } from "@/lib/api";
+import * as React from "react";
+import { CheckCircle2, CircleDashed, Download, Laptop, Trash2 } from "lucide-react";
+import { toast } from "sonner";
+import { baixarModeloLocal, removerModeloLocal, type Estado, type Modelo } from "@/lib/api";
 import { useConsulta } from "@/lib/hooks";
 import { numero } from "@/lib/utils";
 import { Cabecalho, Pagina } from "@/components/estrutura";
@@ -21,7 +23,12 @@ const COMO_USAR: Record<string, string> = {
 export function IAs() {
   const { dados: e, erro, carregando, recarregar } = useConsulta<Estado>("/api/estado", 15000);
   const modelos = useConsulta<{ data: Modelo[] }>("/api/modelos");
+  const locais = useConsulta<{ modelos: string[]; ativo: boolean }>("/api/modelos/local", 15000);
+  const [novoModelo, setNovoModelo] = React.useState("");
+  const [agindo, setAgindo] = React.useState(false);
   const contagem = (p: string) => modelos.dados?.data.filter((m) => m.provedor === p).length ?? 0;
+  async function baixar() { if (!novoModelo.trim()) return; setAgindo(true); try { await baixarModeloLocal(novoModelo.trim()); toast.success("Download concluído"); setNovoModelo(""); await locais.recarregar(); } catch (er) { toast.error("Não consegui baixar o modelo", { description: (er as Error).message }); } finally { setAgindo(false); } }
+  async function remover(nome: string) { if (!window.confirm(`Remover ${nome}?`)) return; try { await removerModeloLocal(nome); await locais.recarregar(); toast.success("Modelo removido"); } catch (er) { toast.error("Não consegui remover", { description: (er as Error).message }); } }
 
   if (carregando && !e) return <Pagina><Skeleton className="h-9 w-48" /><div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{[...Array(6)].map((_, i) => <Skeleton key={i} className="h-36 rounded-xl" />)}</div></Pagina>;
   if (!e) return <Pagina><EstadoErro mensagem={erro || "Erro desconhecido"} aoTentar={recarregar} /></Pagina>;
@@ -52,6 +59,7 @@ export function IAs() {
           ) : (
             <>Nenhum modelo baixado. Rode <Comando>sudo soia modelo-local qwen2.5:3b</Comando></>
           )}
+          <div className="mt-4 border-t pt-4"><p className="mb-2 font-medium text-texto">Gerenciar modelos locais</p><div className="flex gap-2"><input value={novoModelo} onChange={(e) => setNovoModelo(e.target.value)} placeholder="qwen2.5:3b" className="h-10 min-w-0 flex-1 rounded-lg border bg-superficie px-3 text-sm" /><button onClick={baixar} disabled={agindo || !novoModelo.trim()} className="inline-flex h-10 items-center gap-2 rounded-lg bg-acao px-3 text-sm text-acao-texto"><Download className="size-4" />Baixar</button></div>{locais.dados?.modelos.map((m) => <div key={m} className="mt-2 flex items-center justify-between rounded-lg bg-superficie-2 px-3 py-2 text-sm"><span>{m}</span><button onClick={() => remover(m)} aria-label={`Remover ${m}`} className="text-perigo hover:opacity-80"><Trash2 className="size-4" /></button></div>)}</div>
         </CardContent>
       </Card>
 
