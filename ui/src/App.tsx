@@ -12,11 +12,12 @@ import { Agentes } from "./paginas/agentes";
 import { IAs } from "./paginas/ias";
 import { Economia } from "./paginas/economia";
 import { Modulos } from "./paginas/modulos";
+import { Office } from "./paginas/office";
 
 // overlay de desenvolvimento (agentation): só existe no `npm run dev`
 const FerramentasDev = import.meta.env.DEV ? React.lazy(() => import("./ferramentas-dev")) : () => null;
 
-const TITULOS: Record<string, string> = { inicio: "Início", conversar: "Conversar", agentes: "Agentes", ias: "IAs", economia: "Economia", modulos: "Módulos" };
+const TITULOS: Record<string, string> = { inicio: "Início", conversar: "Conversar", agentes: "Agentes", ias: "IAs", economia: "Economia", modulos: "Módulos", office: "Office AI" };
 
 export default function App() {
   const rota = useRota();
@@ -59,7 +60,7 @@ export default function App() {
   } else if (sessao === "fora") {
     conteudo = <Login aoEntrar={() => setSessao("dentro")} />;
   } else {
-    const Pagina = { inicio: Inicio, conversar: Conversar, agentes: Agentes, ias: IAs, economia: Economia, modulos: Modulos }[rota] || Inicio;
+    const Pagina = { inicio: Inicio, conversar: Conversar, agentes: Agentes, ias: IAs, economia: Economia, modulos: Modulos, office: Office }[rota] || Inicio;
     conteudo = (
       <Estrutura rota={rota in TITULOS ? rota : "inicio"} escuro={tema.escuro} aoTema={tema.alternar} aoSair={sair} gatewayAtivo={gateway}>
         <Pagina key={rota} />

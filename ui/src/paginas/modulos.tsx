@@ -38,7 +38,7 @@ function ModuloCard({ modulo }: { modulo: Modulo }) {
   return (
     <Card className="flex min-h-48 flex-col">
       <CardHeader><div className="flex items-center gap-3"><span className="grid size-10 place-items-center rounded-xl bg-creme text-marca"><Icone className="size-5" /></span><CardTitle>{modulo.nome}</CardTitle></div>{selo}</CardHeader>
-      <CardContent className="flex flex-1 flex-col"><CardDescription className="mt-0 leading-6">{modulo.descricao}</CardDescription><ul className="mt-auto space-y-1.5 pt-4 text-xs text-texto-suave">{modulo.recursos.map((recurso) => <li key={recurso} className="flex items-center gap-2"><span className="size-1.5 rounded-full bg-marca/60" />{recurso}</li>)}</ul></CardContent>
+      <CardContent className="flex flex-1 flex-col"><CardDescription className="mt-0 leading-6">{modulo.descricao}</CardDescription><ul className="mt-auto space-y-1.5 pt-4 text-xs text-texto-suave">{modulo.recursos.map((recurso) => <li key={recurso} className="flex items-center gap-2"><span className="size-1.5 rounded-full bg-marca/60" />{recurso}</li>)}</ul>{modulo.id === "office" && <a href="#/office" className="mt-4 text-sm font-medium text-acao hover:underline">Abrir editor Office AI →</a>}</CardContent>
     </Card>
   );
 }
