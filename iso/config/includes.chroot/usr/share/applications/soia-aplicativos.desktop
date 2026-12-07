@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=SOIA - Aplicativos
+Comment=Veja todas as áreas e ferramentas do SOIA
+Exec=sh -c 'xdg-open http://127.0.0.1:8080/#/apps'
+Icon=soia
+Categories=Utility;System;
+Terminal=false

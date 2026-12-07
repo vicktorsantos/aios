@@ -1,5 +1,5 @@
 import * as React from "react";
-import { Bot, Boxes, Cpu, LayoutDashboard, LogOut, MessageSquare, Moon, PiggyBank, Sun } from "lucide-react";
+import { AppWindow, Bot, Boxes, Cpu, LayoutDashboard, LogOut, MessageSquare, Moon, Monitor, PiggyBank, Settings, Sun } from "lucide-react";
 import soiaTinta from "@/assets/soia-tinta.png";
 import soiaCreme from "@/assets/soia-creme.png";
 import { Caramelo } from "./caramelo";
@@ -7,12 +7,15 @@ import { Dica } from "./ui/tooltip";
 import { cn } from "@/lib/utils";
 
 export const PAGINAS = [
+  { id: "desktop", rotulo: "Área de trabalho", icone: Monitor },
   { id: "inicio", rotulo: "Início", icone: LayoutDashboard },
   { id: "conversar", rotulo: "Conversar", icone: MessageSquare },
   { id: "agentes", rotulo: "Agentes", icone: Bot },
   { id: "ias", rotulo: "IAs", icone: Cpu },
   { id: "economia", rotulo: "Economia", icone: PiggyBank },
   { id: "modulos", rotulo: "Módulos", icone: Boxes },
+  { id: "apps", rotulo: "Aplicativos", icone: AppWindow },
+  { id: "configuracoes", rotulo: "Configurações", icone: Settings },
 ] as const;
 
 export function Marca({ compacta = false }: { compacta?: boolean }) {

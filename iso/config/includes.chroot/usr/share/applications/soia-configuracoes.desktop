@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=SOIA - Configurações
+Comment=Configure o sistema, privacidade e área de trabalho
+Exec=sh -c 'xdg-open http://127.0.0.1:8080/#/configuracoes'
+Icon=soia
+Categories=Settings;System;
+Terminal=false

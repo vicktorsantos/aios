@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=SOIA - Área de trabalho
+Comment=Abra o ambiente de trabalho visual do SOIA
+Exec=sh -c 'xdg-open http://127.0.0.1:8080/#/desktop'
+Icon=soia
+Categories=System;Utility;
+Terminal=false
