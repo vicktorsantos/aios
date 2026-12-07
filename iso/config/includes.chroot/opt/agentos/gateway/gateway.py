@@ -32,6 +32,8 @@ import sqlite3
 import time
 import tomllib
 import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 import httpx
@@ -233,10 +235,14 @@ def custo(modelo: str, u: dict) -> float:
 
 
 # -------------------------------------------------------------- banco ---
-def db() -> sqlite3.Connection:
+@contextmanager
+def db() -> Iterator[sqlite3.Connection]:
     con = sqlite3.connect(DB_ARQ, timeout=10, isolation_level=None)
-    con.execute("PRAGMA journal_mode=WAL")
-    return con
+    try:
+        con.execute("PRAGMA journal_mode=WAL")
+        yield con
+    finally:
+        con.close()
 
 
 def iniciar_db() -> None:

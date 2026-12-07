@@ -61,7 +61,7 @@ ia.messages.create(model="auto", max_tokens=500, messages=[{"role": "user", "con
 
 | Parte | Onde | Como |
 |---|---|---|
-| Painel (React + Vite + Tailwind, componentes no padrão shadcn/ui) | `ui/` | `npm install`, `npm run dev` (abre o *agentation* e o *retune* para ajustes visuais), `npm run build` (gera em `iso/.../dashboard/ui`) |
+| Painel (React + Vite + Tailwind, componentes no padrão shadcn/ui) | `ui/` | `npm install`, `npm run dev` (abre o *agentation* para anotações visuais), `npm run build` (gera em `iso/.../dashboard/ui`) |
 | Backend do painel | `iso/config/includes.chroot/opt/agentos/dashboard/app.py` | FastAPI |
 | Gateway de IA | `iso/config/includes.chroot/opt/agentos/gateway/gateway.py` | FastAPI + httpx |
 | Comando `soia` | `iso/config/includes.chroot/opt/agentos/bin/agentos` | Bash |

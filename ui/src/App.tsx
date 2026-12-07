@@ -12,7 +12,7 @@ import { Agentes } from "./paginas/agentes";
 import { IAs } from "./paginas/ias";
 import { Economia } from "./paginas/economia";
 
-// overlays de desenvolvimento (agentation, retune): só existem no `npm run dev`
+// overlay de desenvolvimento (agentation): só existe no `npm run dev`
 const FerramentasDev = import.meta.env.DEV ? React.lazy(() => import("./ferramentas-dev")) : () => null;
 
 const TITULOS: Record<string, string> = { inicio: "Início", conversar: "Conversar", agentes: "Agentes", ias: "IAs", economia: "Economia" };

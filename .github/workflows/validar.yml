@@ -1,0 +1,49 @@
+name: Validar SOIA
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main, develop]
+
+permissions:
+  contents: read
+
+jobs:
+  validar:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: tests/requirements.txt
+
+      - name: Testar SOIA Core
+        run: |
+          python -m pip install -r tests/requirements.txt
+          python -m unittest discover -s tests -v
+
+      - name: Validar scripts
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq shellcheck
+          shellcheck -S error iso/config/includes.chroot/usr/lib/agentos/*.sh iso/config/includes.chroot/opt/agentos/bin/agentos
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+
+      - name: Validar painel
+        working-directory: ui
+        run: |
+          npm ci
+          npm audit --audit-level=high
+          npm run build
+
+      - name: Confirmar artefatos compilados
+        run: git diff --exit-code
