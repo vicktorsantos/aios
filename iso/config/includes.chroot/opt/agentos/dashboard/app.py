@@ -19,6 +19,7 @@ import shutil
 import subprocess
 import time
 import urllib.request
+from urllib.parse import urlencode
 import uuid
 import zipfile
 from xml.sax.saxutils import escape as xml_escape
@@ -507,6 +508,23 @@ async def studio_operar(req: Request, _: str = Depends(sessao)):
 def publisher(_: str = Depends(sessao)):
     with _db_conversas() as con: rows = con.execute("SELECT * FROM publisher_drafts ORDER BY atualizada DESC LIMIT 100").fetchall()
     return {"plataformas": [{"id": "youtube", "nome": "YouTube", "autenticado": False}, {"id": "tiktok", "nome": "TikTok", "autenticado": False}, {"id": "kwai", "nome": "Kwai", "autenticado": False}], "rascunhos": [dict(r) for r in rows]}
+
+
+@app.get("/api/publisher/oauth/{plataforma}")
+def publisher_oauth(plataforma: str, _: str = Depends(sessao)):
+    plataforma = plataforma.lower(); bases = {"youtube": ("SOIA_YOUTUBE_CLIENT_ID", "https://accounts.google.com/o/oauth2/v2/auth", "https://www.googleapis.com/auth/youtube.upload"), "tiktok": ("SOIA_TIKTOK_CLIENT_ID", "https://www.tiktok.com/v2/auth/authorize/", "video.upload"), "kwai": ("SOIA_KWAI_CLIENT_ID", "https://open.kuaishou.com/oauth2/authorize", "video.upload")}
+    if plataforma not in bases: raise HTTPException(404, "Plataforma não suportada")
+    env, base, scope = bases[plataforma]; client = os.environ.get(env, "")
+    if not client: return {"autenticado": False, "configurado": False, "mensagem": f"Configure {env} no serviço do painel."}
+    callback = f"http://127.0.0.1:8080/api/publisher/oauth/callback/{plataforma}"
+    return {"autenticado": False, "configurado": True, "url": base + "?" + urlencode({"client_id": client, "redirect_uri": callback, "response_type": "code", "scope": scope, "state": secrets.token_urlsafe(18)})}
+
+
+@app.get("/api/publisher/oauth/callback/{plataforma}")
+def publisher_oauth_callback(plataforma: str, code: str = "", _: str = Depends(sessao)):
+    if not code: raise HTTPException(400, "Código OAuth ausente")
+    _auditar(f"publisher:oauth:{plataforma}", "pendente", "Código recebido; troca de token exige client secret configurado")
+    return {"ok": False, "estado": "pendente_configuracao", "mensagem": "Configure o client secret e conclua a troca de token no serviço do Publisher."}
 
 
 @app.post("/api/publisher/drafts")
