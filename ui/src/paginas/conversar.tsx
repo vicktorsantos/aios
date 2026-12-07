@@ -1,6 +1,6 @@
 import * as React from "react";
-import { ArrowUp, Plus, Square, TriangleAlert } from "lucide-react";
-import { conversar, type MensagemChat, type MetaResposta, type Modelo } from "@/lib/api";
+import { ArrowUp, History, Plus, Square, Trash2, TriangleAlert } from "lucide-react";
+import { apagarConversa, conversar, listarConversas, obterConversa, salvarConversa, type ConversaResumo, type MensagemChat, type MetaResposta, type Modelo } from "@/lib/api";
 import { useConsulta } from "@/lib/hooks";
 import { cn, numero } from "@/lib/utils";
 import { CarameloAnimado, FALA, useCaramelo, type Humor } from "@/components/caramelo-animado";
@@ -26,6 +26,9 @@ const CHAVE_ARMAZ = "soia-conversa";
 export function Conversar() {
   const lista = useConsulta<{ data: Modelo[] }>("/api/modelos");
   const [modelo, setModelo] = React.useState("auto");
+  const [conversaId, setConversaId] = React.useState<string | null>(null);
+  const [historico, setHistorico] = React.useState<ConversaResumo[]>([]);
+  const [carregandoHistorico, setCarregandoHistorico] = React.useState(true);
   const [msgs, setMsgs] = React.useState<Msg[]>(() => {
     try {
       return JSON.parse(sessionStorage.getItem(CHAVE_ARMAZ) || "[]");
@@ -40,6 +43,31 @@ export function Conversar() {
   const campo = React.useRef<HTMLTextAreaElement>(null);
   const ocupado = inicio !== null;
   const caramelo = useCaramelo({ pensando: ocupado });
+
+  React.useEffect(() => {
+    let ativo = true;
+    listarConversas().then(async ({ conversas }) => {
+      if (!ativo) return;
+      setHistorico(conversas);
+      const ultima = conversas[0];
+      if (ultima && msgs.length === 0) {
+        try {
+          const completa = await obterConversa(ultima.id);
+          if (!ativo) return;
+          setConversaId(completa.id);
+          setModelo(completa.modelo || "auto");
+          setMsgs(completa.mensagens.map((m, i) => ({ ...m, id: `${completa.id}-${i}` })));
+        } catch {
+          /* a lista continua utilizável mesmo se uma conversa for removida */
+        }
+      }
+    }).catch(() => undefined).finally(() => {
+      if (ativo) setCarregandoHistorico(false);
+    });
+    return () => { ativo = false; };
+    // A conversa deve ser carregada apenas uma vez, no primeiro acesso à tela.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   React.useEffect(() => {
     try {
@@ -73,7 +101,10 @@ export function Conversar() {
       ...msgs.filter((m) => !m.erro && m.content).map((m) => ({ role: m.role, content: m.content })),
       { role: "user", content: pergunta },
     ];
+    const idConversa = conversaId || crypto.randomUUID();
+    if (!conversaId) setConversaId(idConversa);
     const idResp = crypto.randomUUID();
+    let resposta = "";
     setMsgs((ms) => [...ms, { id: crypto.randomUUID(), role: "user", content: pergunta }, { id: idResp, role: "assistant", content: "", pendente: true }]);
     setTexto("");
     setInicio(Date.now());
@@ -81,8 +112,18 @@ export function Conversar() {
     controle.current = ctl;
     const atualizar = (f: (m: Msg) => Msg) => setMsgs((ms) => ms.map((m) => (m.id === idResp ? f(m) : m)));
     try {
-      const meta = await conversar({ model: modelo, messages: historico }, (p) => atualizar((m) => ({ ...m, content: m.content + p })), ctl.signal);
+      const meta = await conversar({ model: modelo, messages: historico }, (p) => {
+        resposta += p;
+        atualizar((m) => ({ ...m, content: m.content + p }));
+      }, ctl.signal);
       atualizar((m) => ({ ...m, pendente: false, meta }));
+      await salvarConversa({
+        id: idConversa,
+        modelo,
+        mensagens: [...historico, { role: "assistant", content: resposta, meta }],
+      }).then(({ titulo, atualizada }) => {
+        setHistorico((hs) => [{ id: idConversa, titulo, modelo, criada: atualizada, atualizada, mensagens: historico.length + 1 }, ...hs.filter((h) => h.id !== idConversa)]);
+      }).catch(() => undefined);
     } catch (e) {
       if ((e as Error).name === "AbortError") atualizar((m) => ({ ...m, pendente: false, interrompida: true }));
       else {
@@ -99,7 +140,27 @@ export function Conversar() {
   function novaConversa() {
     controle.current?.abort();
     setMsgs([]);
+    setConversaId(null);
     campo.current?.focus();
+  }
+
+  async function abrirConversa(id: string) {
+    if (ocupado || id === conversaId) return;
+    try {
+      const conversa = await obterConversa(id);
+      setConversaId(conversa.id);
+      setModelo(conversa.modelo || "auto");
+      setMsgs(conversa.mensagens.map((m, i) => ({ ...m, id: `${conversa.id}-${i}` })));
+    } catch {
+      /* mantém a conversa atual */
+    }
+  }
+
+  async function excluirConversa() {
+    if (!conversaId || !window.confirm("Excluir esta conversa do histórico?")) return;
+    await apagarConversa(conversaId).catch(() => undefined);
+    setHistorico((hs) => hs.filter((h) => h.id !== conversaId));
+    novaConversa();
   }
 
   return (
@@ -124,8 +185,22 @@ export function Conversar() {
               ))}
             </SelectContent>
           </Select>
+          <label htmlFor="historico" className="sr-only">Histórico de conversas</label>
+          <select
+            id="historico"
+            value={conversaId || ""}
+            onChange={(e) => abrirConversa(e.target.value)}
+            disabled={ocupado || carregandoHistorico || historico.length === 0}
+            className="hidden h-10 max-w-52 truncate rounded-lg border bg-superficie px-2 text-sm text-texto md:block"
+            aria-label="Histórico de conversas"
+          >
+            <option value="">{carregandoHistorico ? "Carregando histórico…" : "Histórico"}</option>
+            {historico.map((h) => <option key={h.id} value={h.id}>{h.titulo}</option>)}
+          </select>
+          {conversaId && <Button variante="secundario" tamanho="icone" onClick={excluirConversa} disabled={ocupado} aria-label="Excluir conversa"><Trash2 /></Button>}
           <Button variante="secundario" onClick={novaConversa} disabled={msgs.length === 0} className="ml-auto shrink-0">
-            <Plus /> <span className="hidden sm:inline">Nova conversa</span>
+            {historico.length > 0 ? <History className="sm:hidden" /> : <Plus />}
+            <Plus className="hidden sm:block" /> <span className="hidden sm:inline">Nova conversa</span>
           </Button>
         </div>
         {lista.erro && (

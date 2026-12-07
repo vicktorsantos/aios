@@ -17,6 +17,9 @@ import sqlite3
 import subprocess
 import time
 import urllib.request
+import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 import httpx
@@ -30,6 +33,7 @@ CTL = os.environ.get("AGENTOS_CTL", "/opt/agentos/bin/agentos-ctl")
 OLLAMA_URL = os.environ.get("OLLAMA_URL", "http://127.0.0.1:11434")
 GATEWAY_URL = os.environ.get("AGENTOS_GATEWAY", "http://127.0.0.1:8090")
 DB_GATEWAY = os.environ.get("AGENTOS_GATEWAY_DB", "/var/lib/agentos-gateway/gateway.db")
+DB_CONVERSAS = os.environ.get("AGENTOS_CONVERSAS_DB", "/var/lib/agentos-dashboard/conversas.db")
 SEGREDO_ARQ = Path(os.environ.get("AGENTOS_SEGREDO", "/etc/agentos/gateway.secret"))
 UI_DIR = Path(os.environ.get("SOIA_UI", Path(__file__).parent / "ui"))
 USUARIO = os.environ.get("PAINEL_USUARIO", "admin")
@@ -42,6 +46,65 @@ ACOES = {"iniciar", "parar", "reiniciar"}
 app = FastAPI(title="SOIA", docs_url=None, redoc_url=None, openapi_url=None)
 _sessoes: dict[str, float] = {}
 _cliente: httpx.AsyncClient | None = None
+
+
+@contextmanager
+def _db_conversas() -> Iterator[sqlite3.Connection]:
+    Path(DB_CONVERSAS).parent.mkdir(parents=True, exist_ok=True)
+    con = sqlite3.connect(DB_CONVERSAS, timeout=10)
+    try:
+        con.row_factory = sqlite3.Row
+        con.execute("PRAGMA journal_mode=WAL")
+        con.execute("""
+            CREATE TABLE IF NOT EXISTS conversas(
+              id TEXT PRIMARY KEY,
+              titulo TEXT NOT NULL,
+              modelo TEXT NOT NULL,
+              mensagens TEXT NOT NULL,
+              criada REAL NOT NULL,
+              atualizada REAL NOT NULL
+            )
+        """)
+        con.commit()
+        yield con
+        con.commit()
+    finally:
+        con.close()
+
+
+def _id_conversa(valor: object) -> str:
+    try:
+        return str(uuid.UUID(str(valor)))
+    except (ValueError, TypeError, AttributeError):
+        raise HTTPException(400, "Identificador de conversa inválido")
+
+
+def _mensagens_validas(valor: object) -> list[dict]:
+    if not isinstance(valor, list) or len(valor) > 200:
+        raise HTTPException(400, "Mensagens inválidas")
+    saida: list[dict] = []
+    for m in valor:
+        if not isinstance(m, dict) or m.get("role") not in {"user", "assistant"}:
+            raise HTTPException(400, "Mensagens inválidas")
+        conteudo = str(m.get("content") or "")
+        if len(conteudo) > 100_000:
+            raise HTTPException(400, "Mensagem excede o limite permitido")
+        item = {"role": m["role"], "content": conteudo}
+        if m.get("meta") and m["role"] == "assistant":
+            item["meta"] = m["meta"]
+        saida.append(item)
+    return saida
+
+
+def _titulo_conversa(mensagens: list[dict], titulo: object) -> str:
+    t = str(titulo or "").strip()
+    if not t:
+        t = next((m["content"].strip() for m in mensagens if m["role"] == "user" and m["content"].strip()), "Nova conversa")
+    return t[:80]
+
+
+with _db_conversas():
+    pass
 
 
 def cliente() -> httpx.AsyncClient:
@@ -104,6 +167,61 @@ def logout(req: Request, _: str = Depends(sessao)):
 @app.get("/api/eu")
 def eu(_: str = Depends(sessao)):
     return {"usuario": USUARIO}
+
+
+@app.get("/api/conversas")
+def lista_conversas(limite: int = 50, _: str = Depends(sessao)):
+    limite = max(1, min(limite, 100))
+    with _db_conversas() as con:
+        rows = con.execute(
+            "SELECT id, titulo, modelo, criada, atualizada, json_array_length(mensagens) AS mensagens "
+            "FROM conversas ORDER BY atualizada DESC LIMIT ?", (limite,)
+        ).fetchall()
+    return {"conversas": [dict(r) for r in rows]}
+
+
+@app.get("/api/conversas/{conversa_id}")
+def obter_conversa(conversa_id: str, _: str = Depends(sessao)):
+    cid = _id_conversa(conversa_id)
+    with _db_conversas() as con:
+        row = con.execute("SELECT * FROM conversas WHERE id=?", (cid,)).fetchone()
+    if not row:
+        raise HTTPException(404, "Conversa não encontrada")
+    d = dict(row)
+    d["mensagens"] = json.loads(d["mensagens"])
+    return d
+
+
+@app.post("/api/conversas")
+async def salvar_conversa(req: Request, _: str = Depends(sessao)):
+    try:
+        d = await req.json()
+    except ValueError:
+        raise HTTPException(400, "JSON inválido")
+    cid = _id_conversa(d.get("id") or uuid.uuid4())
+    mensagens = _mensagens_validas(d.get("mensagens"))
+    if not mensagens:
+        raise HTTPException(400, "A conversa está vazia")
+    agora = time.time()
+    titulo = _titulo_conversa(mensagens, d.get("titulo"))
+    modelo = str(d.get("modelo") or "auto")[:120]
+    with _db_conversas() as con:
+        con.execute(
+            "INSERT INTO conversas(id,titulo,modelo,mensagens,criada,atualizada) VALUES(?,?,?,?,?,?) "
+            "ON CONFLICT(id) DO UPDATE SET titulo=excluded.titulo, modelo=excluded.modelo, mensagens=excluded.mensagens, atualizada=excluded.atualizada",
+            (cid, titulo, modelo, json.dumps(mensagens, ensure_ascii=False), agora, agora),
+        )
+    return {"id": cid, "titulo": titulo, "modelo": modelo, "atualizada": agora}
+
+
+@app.delete("/api/conversas/{conversa_id}")
+def apagar_conversa(conversa_id: str, _: str = Depends(sessao)):
+    cid = _id_conversa(conversa_id)
+    with _db_conversas() as con:
+        cur = con.execute("DELETE FROM conversas WHERE id=?", (cid,))
+    if cur.rowcount == 0:
+        raise HTTPException(404, "Conversa não encontrada")
+    return {"ok": True}
 
 
 # ---------------------------------------------------------------- sistema ---

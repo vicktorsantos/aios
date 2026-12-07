@@ -21,6 +21,8 @@ export type Estado = {
 };
 export type Dia = Uso & { dia: string };
 export type Modelo = { id: string; provedor: string; nome: string };
+export type ConversaResumo = { id: string; titulo: string; modelo: string; criada: number; atualizada: number; mensagens: number };
+export type Conversa = ConversaResumo & { mensagens: Array<MensagemChat & { meta?: MetaResposta }> };
 
 export class ErroApi extends Error {
   status: number;
@@ -113,4 +115,22 @@ export async function conversar(
   }
   meta.ms = Math.round(performance.now() - t0);
   return meta;
+}
+
+export function listarConversas() {
+  return api<{ conversas: ConversaResumo[] }>("/api/conversas");
+}
+
+export function obterConversa(id: string) {
+  return api<Conversa>(`/api/conversas/${encodeURIComponent(id)}`);
+}
+
+export function salvarConversa(conversa: { id: string; modelo: string; mensagens: Array<MensagemChat & { meta?: MetaResposta }> }) {
+  return api<{ id: string; titulo: string; modelo: string; atualizada: number }>("/api/conversas", {
+    method: "POST", body: JSON.stringify(conversa),
+  });
+}
+
+export function apagarConversa(id: string) {
+  return api<{ ok: boolean }>(`/api/conversas/${encodeURIComponent(id)}`, { method: "DELETE" });
 }

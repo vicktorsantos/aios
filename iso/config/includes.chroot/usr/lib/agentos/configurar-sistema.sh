@@ -14,6 +14,7 @@ install -d -m 755 /opt/agentos /opt/agentos/lixeira
 install -d -m 2775 -o root -g agentos /opt/agentos/agents
 install -d -m 750 -o root -g agentos /etc/agentos
 install -d -m 750 -o agentos -g agentos /var/lib/agentos-gateway
+install -d -m 750 -o agentos -g agentos /var/lib/agentos-dashboard
 chown -R root:root /opt/agentos/bin /opt/agentos/dashboard /opt/agentos/gateway /opt/agentos/templates
 chmod 755 /opt/agentos/bin/* /usr/lib/agentos/*.sh
 ln -sf /opt/agentos/bin/agentos /usr/local/bin/agentos

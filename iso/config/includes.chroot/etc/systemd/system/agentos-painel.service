@@ -15,6 +15,7 @@ ExecStart=/usr/bin/python3 -m uvicorn app:app --host ${PAINEL_HOST} --port ${PAI
 Restart=always
 RestartSec=5
 MemoryMax=256M
+ReadWritePaths=/var/lib/agentos-dashboard
 ProtectHome=yes
 PrivateTmp=yes
 
