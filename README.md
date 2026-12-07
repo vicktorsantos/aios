@@ -83,6 +83,7 @@ ia.messages.create(model="auto", max_tokens=500, messages=[{"role": "user", "con
 | ISO | `build.sh` (Docker ou Debian 13) e `.github/workflows/construir-iso.yml` | Actions → **Construir ISO do SOIA** → Run workflow |
 
 Decisões de design: [`docs/design/painel-soia.md`](docs/design/painel-soia.md) e [`docs/design/caramelo.md`](docs/design/caramelo.md).
+Arquitetura e limites dos módulos: [`docs/arquitetura-soia.md`](docs/arquitetura-soia.md).
 
 ## Problemas comuns
 | Problema | Solução |
