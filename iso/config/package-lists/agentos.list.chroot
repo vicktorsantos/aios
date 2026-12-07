@@ -52,6 +52,7 @@ xfce4-terminal
 xfce4-taskmanager
 xfce4-power-manager
 xfce4-notifyd
+xfce4-whiskermenu-plugin
 lightdm
 lightdm-gtk-greeter
 network-manager-applet
@@ -62,3 +63,5 @@ mousepad
 thunar
 fonts-noto-core
 adwaita-icon-theme
+papirus-icon-theme
+arc-theme
