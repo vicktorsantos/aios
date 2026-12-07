@@ -488,6 +488,21 @@ async def studio_info(req: Request, _: str = Depends(sessao)):
     return json.loads(r.stdout)
 
 
+@app.post("/api/studio/operar")
+async def studio_operar(req: Request, _: str = Depends(sessao)):
+    try: d = await req.json(); operacao = str(d.get("operacao") or ""); arquivo = str(d.get("arquivo") or "")
+    except ValueError: raise HTTPException(400, "JSON inválido")
+    if operacao not in {"thumbnail", "normalizar-audio"}: raise HTTPException(400, "Operação não permitida")
+    alvo = (MEDIA_DIR / arquivo).resolve()
+    if MEDIA_DIR.resolve() not in alvo.parents or not alvo.is_file(): raise HTTPException(404, "Mídia não encontrada")
+    if not shutil.which("ffmpeg"): raise HTTPException(503, "ffmpeg não está instalado")
+    saida = alvo.with_name(f"{alvo.stem}-soia-{operacao}.png" if operacao == "thumbnail" else f"{alvo.stem}-soia-normalizado.mp4")
+    comando = ["ffmpeg", "-y", "-i", str(alvo)] + (["-frames:v", "1", str(saida)] if operacao == "thumbnail" else ["-af", "loudnorm", str(saida)])
+    r = subprocess.run(comando, capture_output=True, text=True, timeout=300); _auditar(f"studio:{operacao}", "ok" if r.returncode == 0 else "erro", r.stderr)
+    if r.returncode != 0: raise HTTPException(422, "Falha no processamento de mídia")
+    return {"operacao": operacao, "arquivo": str(saida.relative_to(MEDIA_DIR))}
+
+
 @app.get("/api/publisher")
 def publisher(_: str = Depends(sessao)):
     with _db_conversas() as con: rows = con.execute("SELECT * FROM publisher_drafts ORDER BY atualizada DESC LIMIT 100").fetchall()
