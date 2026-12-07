@@ -155,6 +155,7 @@ export function listarTestes() { return api<{ testes: TesteLab[]; isolamento: st
 export function executarTeste(teste: string) { return api<{ teste: string; resultado: string; saida: string }>("/api/testlab/executar", { method: "POST", body: JSON.stringify({ teste }) }); }
 export function studioStatus() { return api<{ ffmpeg: boolean; ffprobe: boolean; arquivos: Array<{ nome: string; tamanho: number }> }>("/api/studio"); }
 export function studioInfo(arquivo: string) { return api<Record<string, unknown>>("/api/studio/info", { method: "POST", body: JSON.stringify({ arquivo }) }); }
+export function studioOperar(operacao: string, arquivo: string) { return api<{ operacao: string; arquivo: string }>("/api/studio/operar", { method: "POST", body: JSON.stringify({ operacao, arquivo }) }); }
 export type PublisherDraft = { id: string; plataforma: string; titulo: string; descricao: string; arquivo: string; estado: string; criada: number; atualizada: number };
 export function publisherStatus() { return api<{ plataformas: Array<{ id: string; nome: string; autenticado: boolean }>; rascunhos: PublisherDraft[] }>("/api/publisher"); }
 export function criarDraftPublisher(dados: { plataforma: string; titulo: string; descricao: string; arquivo?: string }) { return api<{ id: string; estado: string }>("/api/publisher/drafts", { method: "POST", body: JSON.stringify(dados) }); }
@@ -169,3 +170,4 @@ export type CoreEvento = { ts: number; acao: string; resultado: string; detalhes
 export function listarAcoesCore() { return api<{ acoes: CoreAcao[] }>("/api/core/acoes"); }
 export function executarAcaoCore(acao: string) { return api<{ acao: string; resultado: string; saida: string }>("/api/core/acoes", { method: "POST", body: JSON.stringify({ acao }) }); }
 export function listarAuditoriaCore() { return api<{ eventos: CoreEvento[] }>("/api/core/auditoria"); }
+export function listarPermissoes() { return api<{ modo: string; confirmacao_acoes_sensiveis: boolean; allowlist_core: boolean; sandbox_agentes: boolean; permissoes: string[] }>("/api/seguranca/permissoes"); }
